@@ -1,0 +1,120 @@
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+
+  /* zhako design tokens — single source of truth (DESIGN.md §11) */
+  --z-primary: #5e6ad2;
+  --z-primary-hover: #525dbe;
+  --z-primary-active: #47519f;
+  --z-on-primary: #ffffff;
+  --z-ink: #f4f5f7;
+  --z-ink-muted: #c2c6cf;
+  --z-ink-subtle: #8b909b;
+  --z-ink-tertiary: #848993;
+  --z-canvas: #0b0c0f;
+  --z-surface-1: #121317;
+  --z-surface-2: #181a1f;
+  --z-surface-3: #1f2229;
+  --z-hairline: #262932;
+  --z-hairline-strong: #343843;
+  --z-success: #3fb950;
+  --z-warning: #d29922;
+  --z-danger: #f85149;
+  --z-radius-sm: 6px;
+  --z-radius-md: 8px;
+  --z-radius-lg: 12px;
+  --z-duration-fast: 120ms;
+  --z-duration-base: 160ms;
+  --z-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@theme inline {
+  --color-z-primary: var(--z-primary);
+  --color-z-primary-hover: var(--z-primary-hover);
+  --color-z-primary-active: var(--z-primary-active);
+  --color-z-on-primary: var(--z-on-primary);
+  --color-z-ink: var(--z-ink);
+  --color-z-ink-muted: var(--z-ink-muted);
+  --color-z-ink-subtle: var(--z-ink-subtle);
+  --color-z-ink-tertiary: var(--z-ink-tertiary);
+  --color-z-canvas: var(--z-canvas);
+  --color-z-surface-1: var(--z-surface-1);
+  --color-z-surface-2: var(--z-surface-2);
+  --color-z-surface-3: var(--z-surface-3);
+  --color-z-hairline: var(--z-hairline);
+  --color-z-hairline-strong: var(--z-hairline-strong);
+  --color-z-success: var(--z-success);
+  --color-z-warning: var(--z-warning);
+  --color-z-danger: var(--z-danger);
+
+  --radius-z-sm: var(--z-radius-sm);
+  --radius-z-md: var(--z-radius-md);
+  --radius-z-lg: var(--z-radius-lg);
+
+  --font-sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+
+  --ease-z: var(--z-ease);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--z-canvas);
+  color: var(--z-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid var(--z-primary);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--z-primary) 40%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

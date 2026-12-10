@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows build and checks
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Type and Svelte checks
+        run: npm run check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Formatting
+        run: npm run fmt:check
+
+      - name: Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+      - name: Build portable exe
+        run: npm run tauri build -- --no-bundle
+
+      - name: Check exe size
+        shell: pwsh
+        run: |
+          $exe = Get-Item "src-tauri/target/release/zhako.exe"
+          $mb = [math]::Round($exe.Length / 1MB, 2)
+          Write-Host "zhako.exe: $mb MB ($($exe.Length) bytes)"
+          if ($exe.Length -gt 9MB) {
+            throw "zhako.exe is $mb MB; budget is 9 MB"
+          }
+
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhako-windows-x64
+          path: src-tauri/target/release/zhako.exe
+          if-no-files-found: error
+          retention-days: 14

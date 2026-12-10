@@ -1,0 +1,91 @@
+<script lang="ts">
+  import { LogOut, Mic, MicOff, Radio, Settings } from "@lucide/svelte";
+  import { ru } from "../i18n/ru";
+  import IconButton from "./IconButton.svelte";
+
+  let {
+    muted,
+    ptt,
+    onmute,
+    onpttstart,
+    onpttend,
+    onsettings,
+    onleave,
+  }: {
+    muted: boolean;
+    ptt: boolean;
+    onmute: () => void;
+    onpttstart: () => void;
+    onpttend: () => void;
+    onsettings: () => void;
+    onleave: () => void;
+  } = $props();
+
+  function startPtt(event: PointerEvent) {
+    event.preventDefault();
+    onpttstart();
+  }
+
+  function keyStart(event: KeyboardEvent) {
+    if (event.code !== "Space" && event.code !== "Enter") return;
+    event.preventDefault();
+    onpttstart();
+  }
+
+  function keyEnd(event: KeyboardEvent) {
+    if (event.code !== "Space" && event.code !== "Enter") return;
+    event.preventDefault();
+    onpttend();
+  }
+</script>
+
+<nav
+  class="flex h-16 shrink-0 items-center gap-2 border-t border-z-hairline bg-z-surface-1 px-4"
+  aria-label={ru.controls.call}
+>
+  <IconButton
+    label={muted ? ru.controls.micOn : ru.controls.micOff}
+    pressed={!muted}
+    active={!muted}
+    onclick={onmute}
+  >
+    {#if muted}
+      <MicOff size={20} />
+    {:else}
+      <Mic size={20} />
+    {/if}
+  </IconButton>
+
+  <button
+    type="button"
+    aria-label={ru.room.ptt}
+    aria-pressed={ptt}
+    onpointerdown={startPtt}
+    onpointerup={onpttend}
+    onpointerleave={onpttend}
+    onpointercancel={onpttend}
+    onkeydown={keyStart}
+    onkeyup={keyEnd}
+    class="inline-flex h-10 items-center gap-2 rounded-z-md px-3 text-[14px] font-medium leading-[1.2] transition-colors duration-[120ms] {ptt
+      ? 'bg-z-primary text-z-on-primary'
+      : 'bg-z-surface-2 text-z-ink hover:bg-z-surface-3'}"
+  >
+    <Radio size={18} aria-hidden="true" />
+    PTT
+  </button>
+
+  <div class="flex-1"></div>
+
+  <IconButton label={ru.room.settings} onclick={onsettings}>
+    <Settings size={20} />
+  </IconButton>
+
+  <button
+    type="button"
+    onclick={onleave}
+    class="inline-flex h-10 items-center gap-2 rounded-z-md px-3 text-[14px] font-medium leading-[1.2] text-z-danger transition-colors duration-[120ms] hover:bg-z-danger/10"
+  >
+    <LogOut size={18} aria-hidden="true" />
+    <span class="hidden sm:inline">{ru.room.leave}</span>
+  </button>
+</nav>

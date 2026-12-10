@@ -1,0 +1,352 @@
+<script lang="ts">
+  import { onMount, untrack } from "svelte";
+  import { Activity, Copy, Link2 } from "@lucide/svelte";
+  import { formatRoomCode } from "../room-code";
+  import { roomIdForCode } from "../rtc/code";
+  import { inviteUrl } from "../rtc/invite";
+  import { rosterSeal, sasEmoji, shortUserId } from "../rtc/sas";
+  import { session } from "../stores/session.svelte";
+  import { audio } from "../stores/audio.svelte";
+  import { settings } from "../stores/settings.svelte";
+  import { activeRoom } from "../rtc/connection";
+  import { MAX_USERS } from "../rtc/room";
+  import { registerPttShortcut } from "../rtc/ptt-shortcut";
+  import { EMPTY_STATS, startStatsSampler, type LinkStats } from "../rtc/stats";
+  import { formatShortcut, ru } from "../i18n/ru";
+  import ControlBar from "./ControlBar.svelte";
+  import IconButton from "./IconButton.svelte";
+  import PeerTile from "./PeerTile.svelte";
+  import SettingsDialog from "./SettingsDialog.svelte";
+  import StatsDialog from "./StatsDialog.svelte";
+  import Toast from "./Toast.svelte";
+
+  let { onleave }: { onleave: () => void } = $props();
+
+  let ptt = $state(false);
+  let settingsOpen = $state(false);
+  let statsOpen = $state(false);
+  let toast = $state<string | null>(null);
+  let stats = $state<LinkStats>(EMPTY_STATS);
+  let pttWasMuted = false;
+  let unregisterPtt: (() => Promise<void>) | null = null;
+  let lastRoster: Array<{ userId: string; name: string; lost: boolean }> = [];
+  let wasReconnecting = false;
+  let announcement = $state("");
+
+  let count = $derived(session.peers.length);
+  let code = $derived(formatRoomCode(session.roomCode));
+  let roomId = $derived(roomIdForCode(session.roomCode));
+  let reconnecting = $derived(session.state === "reconnecting");
+
+  let seal = $derived(
+    rosterSeal(
+      roomId,
+      session.peers.map((peer) => peer.userId),
+    ),
+  );
+  let peerDetails = $derived(
+    new Map(
+      session.peers.map((peer) => [
+        peer.userId,
+        { sas: sasEmoji(roomId, peer.userId), shortId: shortUserId(peer.userId) },
+      ]),
+    ),
+  );
+
+  let sortedPeers = $derived.by(() => {
+    const self = session.peers.filter((peer) => peer.isSelf);
+    const others = session.peers
+      .filter((peer) => !peer.isSelf)
+      .sort((a, b) => Number(b.speaking) - Number(a.speaking));
+    return [...self, ...others];
+  });
+
+  let qualityDot = $derived(
+    stats.quality === "good"
+      ? "bg-z-success"
+      : stats.quality === "warn"
+        ? "bg-z-warning"
+        : stats.quality === "bad"
+          ? "bg-z-danger"
+          : "bg-z-ink-tertiary",
+  );
+
+  let gridClass = $derived(
+    count <= 1
+      ? "mx-auto w-full max-w-[420px] grid-cols-1"
+      : count <= 4
+        ? "grid-cols-2"
+        : "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4",
+  );
+
+  onMount(() => {
+    void audio.start();
+    const stopStats = startStatsSampler(
+      () => activeRoom.current?.getPeers() ?? {},
+      (next) => (stats = next),
+    );
+
+    let disposed = false;
+    void (async () => {
+      await settings.init();
+      if (disposed) return;
+      try {
+        const unregister = await registerPttShortcut(settings.values.pttShortcut, {
+          onPress: startPtt,
+          onRelease: endPtt,
+        });
+        if (disposed) void unregister();
+        else unregisterPtt = unregister;
+      } catch (error) {
+        console.error("[zhako] global PTT registration failed", error);
+        if (!disposed) toast = ru.errors.pttBusy;
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      void unregisterPtt?.();
+      unregisterPtt = null;
+      stopStats();
+      audio.stop();
+    };
+  });
+
+  // Keep the local tile in sync with the actual mic state. `untrack` avoids
+  // subscribing to session.peers, which updatePeer itself writes.
+  $effect(() => {
+    const userId = session.userId;
+    const speaking = audio.speaking;
+    const level = Math.round(audio.level * 20) / 20;
+    const muted = audio.muted;
+    if (!userId) return;
+    untrack(() => session.updatePeer(userId, { speaking, level, muted }));
+  });
+
+  // Broadcast mute changes to the room (including PTT toggles).
+  $effect(() => {
+    const muted = audio.muted;
+    void activeRoom.current?.setMuted(muted).catch(() => {});
+  });
+
+  // Announce roster changes once, not on every level update.
+  $effect(() => {
+    const current = session.peers.map((peer) => ({
+      userId: peer.userId,
+      name: peer.name,
+      lost: peer.lost,
+    }));
+    untrack(() => {
+      if (lastRoster.length > 0) {
+        const before = new Map(lastRoster.map((peer) => [peer.userId, peer]));
+        const after = new Map(current.map((peer) => [peer.userId, peer]));
+        const joined = current.filter((peer) => !before.has(peer.userId));
+        const left = lastRoster.filter((peer) => !after.has(peer.userId));
+        const lost = current.filter((peer) => {
+          const previous = before.get(peer.userId);
+          return previous !== undefined && !previous.lost && peer.lost;
+        });
+        const restored = current.filter((peer) => {
+          const previous = before.get(peer.userId);
+          return previous !== undefined && previous.lost && !peer.lost;
+        });
+        if (joined.length > 0) {
+          announcement = ru.room.joined(joined.map((peer) => peer.name).join(", "));
+        } else if (left.length > 0) {
+          announcement = ru.room.left(left.map((peer) => peer.name).join(", "));
+        } else if (lost.length > 0) {
+          announcement = ru.room.lost(lost.map((peer) => peer.name).join(", "));
+        } else if (restored.length > 0) {
+          announcement = ru.room.restored(restored.map((peer) => peer.name).join(", "));
+        }
+      }
+      lastRoster = current;
+    });
+  });
+
+  $effect(() => {
+    const now = session.state === "reconnecting";
+    if (now === wasReconnecting) return;
+    wasReconnecting = now;
+    toast = now ? ru.room.connectionLost : ru.room.connectionRestored;
+  });
+
+  $effect(() => {
+    if (audio.error) toast = audio.error;
+  });
+
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast = ru.room.codeCopied;
+    } catch {
+      toast = ru.room.codeCopyFailed;
+    }
+  }
+
+  async function copyInvite() {
+    try {
+      await navigator.clipboard.writeText(inviteUrl(session.roomCode));
+      toast = ru.room.inviteCopied;
+    } catch {
+      toast = ru.room.inviteCopyFailed;
+    }
+  }
+
+  function toggleMic() {
+    if (audio.state === "ready") {
+      audio.toggleMute();
+    } else {
+      void audio.start();
+    }
+  }
+
+  function startPtt() {
+    if (ptt) return;
+    ptt = true;
+    if (audio.state === "ready") {
+      pttWasMuted = audio.muted;
+      audio.setMuted(false);
+    }
+  }
+
+  function endPtt() {
+    if (!ptt) return;
+    ptt = false;
+    if (audio.state === "ready") audio.setMuted(pttWasMuted);
+  }
+
+  async function changePttShortcut(next: string): Promise<boolean> {
+    if (next === settings.values.pttShortcut) return true;
+    const previous = settings.values.pttShortcut;
+    try {
+      await unregisterPtt?.();
+      unregisterPtt = null;
+      unregisterPtt = await registerPttShortcut(next, {
+        onPress: startPtt,
+        onRelease: endPtt,
+      });
+      await settings.update({ pttShortcut: next });
+      toast = ru.settings.hotkeyChanged(formatShortcut(next));
+      return true;
+    } catch (error) {
+      console.error("[zhako] PTT shortcut change failed", error);
+      try {
+        unregisterPtt = await registerPttShortcut(previous, {
+          onPress: startPtt,
+          onRelease: endPtt,
+        });
+      } catch {
+        unregisterPtt = null;
+      }
+      toast = ru.settings.hotkeyFailed;
+      return false;
+    }
+  }
+</script>
+
+<div class="flex h-dvh flex-col bg-z-canvas">
+  <header class="flex h-14 shrink-0 items-center gap-1.5 border-b border-z-hairline px-4">
+    <span
+      class="truncate rounded-full border border-z-hairline bg-z-surface-2 px-2.5 py-0.5 font-mono text-[12px] leading-[1.4] tracking-[0.3px] text-z-ink-muted"
+      title={code}
+    >
+      {code}
+    </span>
+
+    <IconButton label={ru.room.copyCode} size="sm" onclick={copyCode}>
+      <Copy size={15} />
+    </IconButton>
+
+    <IconButton label={ru.room.copyInvite} size="sm" onclick={copyInvite}>
+      <Link2 size={15} />
+    </IconButton>
+
+    <span
+      class="hidden items-center gap-1 font-mono text-[13px] leading-none sm:inline-flex"
+      title="{ru.room.rosterSeal}: {seal.join(' ')}. {ru.room.rosterSealHint}"
+      aria-label="{ru.room.rosterSeal}: {seal.join(' ')}. {ru.room.rosterSealHint}"
+    >
+      {seal.join("")}
+    </span>
+
+    <span class="ml-auto font-mono text-[12px] tabular-nums text-z-ink-subtle">
+      {count}/{MAX_USERS}
+    </span>
+
+    {#if stats.rttMs !== null}
+      <span
+        class="hidden items-center gap-1 font-mono text-[12px] tabular-nums text-z-ink-tertiary sm:inline-flex"
+        title="Средняя задержка и потери за последние 2 секунды"
+      >
+        {Math.round(stats.rttMs)} ms
+        {#if stats.lossPct !== null && stats.lossPct >= 0.1}
+          <span class="text-z-warning">· {stats.lossPct.toFixed(1)}%</span>
+        {/if}
+      </span>
+    {/if}
+
+    <IconButton label={ru.room.stats} size="sm" onclick={() => (statsOpen = true)}>
+      <Activity size={15} />
+    </IconButton>
+
+    {#if reconnecting}
+      <span class="flex items-center gap-1.5 text-[12px] text-z-warning" role="status">
+        <span class="h-1.5 w-1.5 rounded-full bg-z-warning" aria-hidden="true"></span>
+        {ru.room.reconnecting}
+      </span>
+    {:else}
+      <span class="flex items-center gap-1.5 text-[12px] text-z-ink-subtle">
+        <span class="h-1.5 w-1.5 rounded-full {qualityDot}" aria-hidden="true"></span>
+        P2P
+      </span>
+    {/if}
+  </header>
+
+  <main class="min-h-0 flex-1 overflow-hidden px-4 pb-4 pt-4">
+    <h1 class="sr-only">{ru.room.roomHeading} {code}</h1>
+
+    {#if count === 0}
+      <div class="grid h-full place-items-center text-center">
+        <div>
+          <p class="text-[16px] font-semibold leading-[1.4] text-z-ink">{ru.room.emptyTitle}</p>
+          <p class="mt-1 text-[13px] text-z-ink-subtle">{ru.room.emptyBody}</p>
+        </div>
+      </div>
+    {:else}
+      <div class="mx-auto grid h-full min-h-0 max-w-[960px] auto-rows-fr gap-3 {gridClass}">
+        {#each sortedPeers as peer (peer.userId)}
+          {@const details = peerDetails.get(peer.userId)}
+          <PeerTile
+            {peer}
+            quality={stats.peers[peer.userId]?.quality ?? "unknown"}
+            sas={details?.sas ?? []}
+            shortId={details?.shortId ?? ""}
+            compact={sortedPeers.length > 6}
+          />
+        {/each}
+      </div>
+    {/if}
+  </main>
+
+  <ControlBar
+    muted={audio.muted}
+    {ptt}
+    onmute={toggleMic}
+    onpttstart={startPtt}
+    onpttend={endPtt}
+    onsettings={() => (settingsOpen = true)}
+    {onleave}
+  />
+
+  <p class="sr-only" aria-live="polite">{announcement}</p>
+  <p class="sr-only" aria-live="polite">{ru.room.participants(count, MAX_USERS)}</p>
+
+  <SettingsDialog
+    open={settingsOpen}
+    onclose={() => (settingsOpen = false)}
+    onshortcutchange={changePttShortcut}
+  />
+  <StatsDialog open={statsOpen} {stats} onclose={() => (statsOpen = false)} />
+  <Toast message={toast} onclose={() => (toast = null)} />
+</div>

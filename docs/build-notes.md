@@ -1,0 +1,200 @@
+# zhako — заметки по сборке и проверкам
+
+Обновлено: 2026-12-10. Этап: **MVP 0.1.0 (M5)**.
+
+## Окружение
+
+| Компонент | Версия / путь |
+| --- | --- |
+| Rust | stable 1.93.1, host `x86_64-pc-windows-msvc` |
+| MSVC | 14.44.35207 (VS Build Tools 2022) |
+| Windows SDK | 10.0.26100.0 |
+| Node.js | v24.11.1 |
+| npm | 11.6.2 |
+| WebView2 Runtime | 158.0.4370.61 |
+| Tauri | 2.13.0 |
+| Svelte | 5.60.2 |
+| Vite | 8.4.2 |
+| Trystero | 0.27.0 (пакет `trystero` теперь реэкспортирует `@trystero-p2p/nostr`) |
+| @noble/hashes | 2.5.0 (blake3) |
+
+## Команды
+
+```powershell
+npm install
+npm run dev            # Vite на http://127.0.0.1:1420
+npm run check          # svelte-check
+npm test               # vitest
+npm run fmt            # prettier
+npm run tauri dev      # Tauri + Vite
+npm run tauri build -- --no-bundle
+```
+
+Release-exe: `src-tauri/target/release/zhako.exe`.
+
+## Размер сборки (M5)
+
+| Артефакт | Размер |
+| --- | --- |
+| `zhako.exe` (release, `--no-bundle`) | **5.31 MB** (5 313 024 байта) |
+| JS-бандл | 287.97 kB (gzip 101.93 kB) |
+| CSS-бандл | 26.73 kB (gzip 8.22 kB) |
+
+Бюджет ≤ 9 MB выполнен. WebView2 не входит в exe: на Windows 10 1803+ и Windows 11 рантайм является частью ОС. Static CRT убирает зависимость от VC++ Redistributable.
+
+## Что проверено
+
+### M0
+
+- `npm run build` — успешно.
+- `npm run check` — 0 errors, 0 warnings.
+- `npm test` — тесты проходят (на M1: 21 тест, 3 файла).
+- `cargo check` — успешно.
+- Release-exe собирается и запускается, окно открывается.
+- Join-экран снят через Win32 `PrintWindow`: тёмная тема, токены `DESIGN.md`, локальные шрифты. Скриншоты: `.artifacts/m0-join.png`, `.artifacts/m0-join-dark.png`.
+- Тёмная тема нативного title bar и `backgroundColor: #0b0c0f` применены; белая вспышка при старте устранена.
+- **Микрофон проверен через WebView2 CDP:** при первом входе появляется системный запрос «Сайт http://tauri.localhost хочет использовать микрофон»; после «Разрешить» `getUserMedia` отдаёт поток `48 kHz`, `channelCount: 1`, `echoCancellation: true`, `noiseSuppression: true`, `autoGainControl: true`, устройство Brio 90. Список устройств и метки корректны.
+- **Meter работает:** в настройках уровень показывал 19%, статус «Сигнал есть — вас слышно».
+- **Monitor проверен:** после исправления monitor открывает выбранный микрофон, а не устройство по умолчанию. Пользователь подтвердил loopback и работу физической кнопки mute на FIFINE K678.
+- **Сетка комнаты исправлена:** при 720×560 2×2 плитки помещаются без скролла, плитки тянутся по высоте (`auto-rows-fr`), скриншот `.artifacts/m0-cdp-room.png`.
+- Настройки открываются/закрываются, устройства перечислены, скриншот `.artifacts/m0-settings.png`.
+
+### M1
+
+- `roomId = hex(blake3("zhako:room:" + code))[..16]` — unit-тесты на стабильность и разные коды.
+- Комната на Trystero 0.27.0, `appId: "zhako"`, `password: code`, `maxUsers: 8`; релеи — Nostr (пакет `trystero` теперь реэкспортирует `@trystero-p2p/nostr`).
+- **Две независимые сессии:** два профиля Chrome (`--user-data-dir`) через CDP. Оба видят roster 2/8, `direct: true`, RTP-пакеты идут в обе стороны (`inbound-rtp`/`outbound-rtp`, audio).
+- **Tauri ↔ браузер:** release-exe создал комнату, Chrome подключился; roster 2/8 с обеих сторон, RTT 0 ms, Tauri видит браузер, браузер видит Tauri.
+- **Mute:** выключение микрофона в одном клиенте меняет плитку у другого на «микрофон выключен»; PTT временно включает микрофон и возвращает прежнее состояние.
+- **Leave:** после выхода плитка исчезает, счётчик возвращается к 1/8; reconcile-таймер подстраховывает пропущенные события Trystero.
+- **Stats:** `RTCPeerConnection.getStats()` раз в 2 с, RTT и потери; в top bar показывается `0 ms` для локального соединения.
+- Автоматизация: `.artifacts/cdp-eval.mjs` + Chrome с `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream`; для Tauri — `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9335`.
+
+### M3
+
+- **Mesh 8/8:** 8 независимых профилей Chrome с fake media, комната `ABCD-EFGH-JKMN-PQRS-TUVW`. Roster 8/8, `direct: true`, RTT 0–1 ms, loss 0%, jitter 0–2 ms, bitrate 19–32 kbps, remote `<audio>` playing (`readyState 4`), VAD/ring работают. Roster 8/8 остаётся стабильным более 13 минут.
+- **Девятый участник:** получает «Комната заполнена — максимум 8 участников.» примерно через 16 с; остальные 8 остаются в комнате. `room-full` теперь обрабатывается и после `connected` (`handleRoomFull`: очистка room, remote audio, микрофона).
+- **PBKDF2:** 600 000 итераций SHA-256 в WebView2 — **~95 ms** (бенчмарк `crypto.subtle.deriveBits`). Код комнаты в `roomId` не попадает: `roomId = hex(blake3("zhako:room:" + code))[..16]`.
+- **Глобальный PTT:** `CommandOrControl+Shift+Space` через `tauri-plugin-global-shortcut`. Проверено реальным `SendKeys('^+ ')` при фокусе на другом окне: `Pressed` размьючивает, `Released` возвращает mute. ACL исправлен на `allow-register` / `allow-unregister` / `allow-is-registered` (у `global-shortcut:default` прав нет).
+- **Смена микрофона:** FIFINE K678 во время звонка через `getUserMedia` + `room.replaceTrack`; PC не пересоздаётся, у второго пира входящий поток ~14 kbps. Ошибка откатывает новый поток.
+- **Смена выхода:** `setSinkId` в WebView2 поддерживается; переключение на Realtek прошло без ошибок, выбор сохраняется. При отсутствии поддержки селект disabled с пояснением.
+- **Диагностика:** диалог по кнопке Activity показывает по каждому пиру качество, RTT, loss, jitter, bitrate. Исправлен баг: статистика ключевалась по id peer connection, а UI искал по `userId`.
+- **CPU/RAM:** 8 Chrome + Tauri, 24 логических ядра — **~5.2% суммарно (~1.25 ядра)**. RAM дерева `zhako.exe` + его WebView2 — **~517 MB** (renderer ~135, main WebView ~135, GPU ~107, network ~46). Это выше цели 150 MB.
+- `npm run check` — 0 errors/0 warnings; `npm test` — 28 тестов, 4 файла; `npm run fmt:check` — clean.
+
+### M4
+
+- **Deep link:** `tauri-plugin-deep-link` 2.6.3, схема `zhako` в конфиге, `register_all()` при старте (HKCU). Проверено: cold start с аргументом `zhako://join/MNPQ-...` заполняет поле кода; ссылка при работающем приложении приходит через `onOpenUrl`. Кириллица/формат ссылки разбираются `parseJoinDeepLink`, unit-тесты.
+- **Singleton:** `tauri-plugin-single-instance` 2.5.5 + feature `deep-link`, зарегистрирован первым. Второй запуск не создаёт процесс, поднимает и фокусирует окно. Проверено по `Get-Process` (один pid).
+- **Настройки:** `tauri-plugin-store` 2.5.1. Путь `zhako-settings.json` рядом с exe (probe на запись), fallback `%APPDATA%\dev.zhako.desktop\settings.json`. Сохраняются `inputId`, `outputId`, `pttShortcut`, `lastCode`; переживают перезапуск. После reset файл возвращается к дефолтам.
+- **Reconnect:** `online/offline` переводят state в `reconnecting`/`connected`; `ZhakoRoom.resync()` повторно отправляет stream и mute. Reconcile-таймер не удаляет пиров, пока `navigator.onLine === false`. Проверено synthetic `offline`/`online`: статус «Переподключение» → P2P.
+- **SAS и seal:** `sas.ts` — 4 эмодзи из 64; short id 6 base32; seal по отсортированному roster с `roomId`. Фиксированные векторы в тестах. На Tauri + Chrome seal совпал (`🐼🐗🐎🦓`), per-user SAS совпал в обе стороны.
+- **Перезапуск пира:** Chrome закрыт → Tauri остался 1/8; Chrome запущен снова → 2/8, дублей нет, SAS тот же, stats 27–30 kbps. Удаление пира после kill заняло ~10 с (WebRTC detect), это зафиксировано.
+- **Смена хоткея:** capture Ctrl/Alt/Shift + клавиша; `Ctrl+Alt+P` зарегистрирован и сохранён. Reset сначала перерегистрирует дефолт, затем чистит store — проверено `is_registered`: custom false, default true.
+- **Accessibility:** Tab проходит 11 элементов комнаты (копирование, статистика, SAS, mute, PTT, настройки, выход); `aria-live` на join/leave/lost и счётчик; цели иконок расширены hit-area; `ink-tertiary` поднят до `#848993` — 4.53:1 на surface-3, 5.08:1 на canvas.
+- **i18n:** все основные строки вынесены в `src/lib/i18n/ru.ts`.
+- `npm run check` — 0 errors/0 warnings; `npm test` — **39 тестов, 6 файлов**; `npm run fmt:check` — clean.
+
+### M5
+
+- **Release-профиль:** `opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"`, `strip=true`; `.cargo/config.toml` добавляет `-C target-feature=+crt-static` для `x86_64-pc-windows-msvc`.
+- **Static CRT:** `dumpbin /dependents` не показывает `VCRUNTIME140.dll` / `MSVCP140.dll`; только системные DLL и `api-ms-win-crt-*` (UCRT входит в Windows 10/11).
+- **Portable:** exe скопирован в пустую `.artifacts/portable-m5`; запускается, `settings_path` → `portable: true`, файл `zhako-settings.json` создаётся рядом. Реестр: только `HKCU\Software\Classes\zhako\shell\open\command` с путём к exe.
+- **Read-only:** папка с запретом записи → `settings_path` возвращает `%APPDATA%\dev.zhako.desktop\settings.json`, `portable: false`; приложение запускается.
+- **UI QA:** join/room/settings/stats сняты через CDP (`.artifacts/m5-join2.png`, `m5-room8.png`, `m5-settings.png`, `m5-stats.png`, `m5-tauri-room7.png`). Только токены; сырой `white` в спиннере заменён на `on-primary`; 8 плиток в 720×560 переключаются в компактный режим (аватар 40, имя 13, статус 10, short id 9).
+- **Профиль 6 пиров, 10 минут:** roster 6/8 стабилен; JS heap 11.4–12.6 MB (в начале 11.1–13.9 MB), `performance.memory` 25.7–27.0 MB, DOM 215 узлов, 5 peer connections, audio-элементы не растут (0 в DOM), `hidden:false`. Роста памяти/узлов нет. CPU 6 Chrome-профилей — ~3.3% от 24 ядер (0.8 ядра).
+- **Состояния:** ошибка входа фокусирует поле и исчезает при вводе; offline/online показывают toast «Соединение потеряно…» / «Соединение восстановлено»; 1/8 и 8/8 рендерятся; 9-й получает `room-full`. Чистый прогон: все 8 сессий видят `8/8` и по 7 peer connections; при полной комнате `room-full` приходит за ~1.9 с.
+- **CI:** `.github/workflows/ci.yml` — windows-latest, npm/Rust cache, check, tests, prettier, cargo fmt, release build, размер ≤ 9 MB, artifact `zhako-windows-x64`.
+- **Документы:** README переписан, `CHANGELOG.md` 0.1.0, `THIRD_PARTY_NOTICES.md`, версия 0.1.0 во всех манифестах.
+- **M5-06 (чистая Win11 VM)** — заблокировано: Hyper-V есть, но VM/ISO нет; отметить как ручную проверку.
+- `npm run check` — 0 errors/0 warnings; `npm test` — **39 тестов, 6 файлов**; `npm run fmt:check` — clean; `cargo fmt --check` — clean.
+
+### M5 security-проход
+
+- CSP: `default-src 'self'`, `connect-src 'self' https: wss:`, `media-src 'self' blob:`, `font-src 'self' data:`; `unsafe-inline` только для стилей, `unsafe-eval` нет. Dev CSP отдельно разрешает localhost и inline script только в dev.
+- Capabilities: `core:default`, `core:event:default`, `deep-link:default`, `store:default`, `global-shortcut:allow-register/unregister/is-registered`; нет `fs`, `http`, `shell`, `process`.
+- Код комнаты не логируется; в консоли только ошибка регистрации PTT.
+- Mute — `track.enabled = false`; при выходе останавливаются remote audio, микрофон и комната.
+- Голос идёт через DTLS-SRTP; сигналинг Trystero шифруется паролем (AES-256-GCM), идентичность привязана к DTLS-сертификату.
+- Остаточные риски: ICE раскрывает IP пирам (без TURN), Nostr-релеи видят метаданные подключения, E2E-схема mesh без микширования.
+
+## Известные проблемы и ограничения M3–M5
+
+1. **Микрофон в WebView2 требует одного клика.** Wry 0.58.2 без `permission_handler` оставляет нативный prompt WebView2; после «Разрешить» доступ сохраняется в user data dir. Бесшовный вариант — `on_permission_request` с `Allow` для `Microphone`, но это лишнее доверие без спроса.
+2. **RAM определяется WebView2/Chromium.** Один экземпляр приложения — это несколько процессов браузера; ~400–550 MB в рабочем состоянии. Для цели «RAM < 150 MB» нужен нативный путь B (Rust UI + cpal/Opus/WebRTC без WebView). Exe при этом остаётся 5.31 MB.
+3. **Monitor** использует второй поток с `processed: false`, чтобы AEC не съедал собственный голос; на динамиках возможен эхо-эффект. В UI есть совет про наушники.
+4. **Trystero `addStream` не запоминает поток для будущих пиров.** В 0.27.0 вызов без текущих пиров ничего не отправляет. Решение: на `onUserJoin` вызывать `addStream(media.current, { target: userId })` — реализовано в `room.ts` (хранится актуальный `MediaStream`).
+5. **`onUserLeave` иногда не срабатывает.** Добавлены fallback `onPeerLeave` и reconcile-таймер раз в 2 с в `App.svelte`; плитка исчезает максимум через ~2 с.
+6. **`room-full` приходит с задержкой ~16 с.** Trystero не сообщает о переполнении мгновенно; UI показывает спиннер, затем ошибку. Для MVP приемлемо; можно предупреждать по числу известных пиров, но это не гарантия.
+7. **Неверный код не даёт ошибку.** Код — это идентификатор комнаты и пароль одновременно: опечатка открывает другую пустую комнату. Это ожидаемое поведение; в UI стоит явно писать «проверьте код», если комната пустая.
+8. **Linux** не проверялся: WebKitGTK и WebRTC — отдельный риск, Windows-first. **macOS** не проверялся; WKWebView системный, но .app не собирался.
+9. **Deep link на Windows/Linux регистрируется вручную при старте** (`HKCU`), потому что portable exe не устанавливается. После переноса exe схема обновляется при следующем запуске. На macOS — только bundle.
+10. **SmartScreen** предупреждает для неподписанного exe — трение, не зависимость.
+11. **Настройки portable:** файл пишется рядом с exe, если папка доступна на запись; иначе — в `%APPDATA%`. Это не «настройки в реестре»: реестр используется только для deep-link.
+12. `bundle.targets: "all"` оставлен для будущих инсталляторов; для portable используется `--no-bundle`.
+13. **Смена хоткея:** если другое приложение уже заняло сочетание, `register` может не бросить ошибку (зависимость от ОС); UI показывает ошибку только при явном отказе. Для MVP приемлемо.
+14. **Удаление пира после аварийного kill** занимает до ~10 с (WebRTC/Trystero не всегда шлёт leave сразу). Обычный выход через кнопку убирает плитку быстрее.
+
+## Ручной чек-лист M0-26
+
+- [x] exe запускается, окно открывается;
+- [x] join-экран соответствует дизайну, тёмная тема;
+- [x] «Создать комнату» → запрос микрофона → комната;
+- [x] meter реагирует на голос (19% в тихой комнате);
+- [x] monitor слышен в наушниках — подтверждено пользователем;
+- [x] mute глушит monitor — подтверждено пользователем;
+- [x] настройки открываются/закрываются (Esc, оверлей);
+- [x] закрытие и повторный запуск без зависших процессов.
+
+## Чек-лист M1 (автоматизировано)
+
+- [x] две сессии в одной комнате видят roster 2/8;
+- [x] RTP audio идёт в обе стороны (`inbound-rtp`/`outbound-rtp`);
+- [x] mute и PTT синхронизируются через `makeUserState`;
+- [x] leave убирает плитку и освобождает remote audio;
+- [x] stats RTT/loss выводятся в top bar;
+- [x] Tauri release ↔ Chrome: соединение и roster работают;
+- [x] повторный запуск Tauri не оставляет зависших процессов (проверено вручную).
+
+## Чек-лист M3 (автоматизировано)
+
+- [x] 8 сессий в комнате: roster 8/8, RTT 0–1 ms, loss 0%, jitter 0–2 ms, audio live;
+- [x] 8/8 остаются стабильными более 13 минут;
+- [x] 9-я сессия получает `room-full`, 8 существующих не выпадают;
+- [x] глобальный PTT в фоне: Pressed/Released, mute восстанавливается;
+- [x] смена микрофона через `replaceTrack` не рвёт PC;
+- [x] смена выхода через `setSinkId` работает в WebView2;
+- [x] диалог stats по каждому пиру (RTT/loss/jitter/bitrate);
+- [x] PBKDF2 600k ≈ 95 ms;
+- [x] `npm run check` 0/0, `npm test` 28 passed, `npm run fmt:check` clean;
+- [ ] RAM < 150 MB — не достигнуто, WebView2 ~517 MB; CPU 5.2% от 24 ядер.
+
+## Чек-лист M4 (автоматизировано)
+
+- [x] deep link cold start и при работающем приложении заполняет код;
+- [x] второй запуск не создаёт процесс, окно фокусируется;
+- [x] настройки (устройства, хоткей, lastCode) переживают перезапуск;
+- [x] смена хоткея и reset перерегистрируют глобальный shortcut;
+- [x] reconnect offline/online показывает `Переподключение` и возвращает P2P;
+- [x] SAS и seal совпадают у Tauri и Chrome;
+- [x] перезапуск пира: 1/8 → 2/8 без дублей, звук 27–30 kbps;
+- [x] Tab проходит основной сценарий (11 элементов);
+- [x] `npm run check` 0/0, `npm test` 39 passed, `npm run fmt:check` clean.
+
+## Чек-лист M5 (автоматизировано)
+
+- [x] release-профиль: `opt-level=3`, `lto=fat`, `codegen-units=1`, `panic=abort`, `strip`, static CRT;
+- [x] `dumpbin /dependents` без `VCRUNTIME140.dll` / `MSVCP140.dll`;
+- [x] portable: exe в пустой папке, настройки рядом, `portable:true`;
+- [x] read-only папка: fallback в `%APPDATA%\dev.zhako.desktop`, `portable:false`;
+- [x] реестр: только `HKCU\Software\Classes\zhako\shell\open\command`;
+- [x] визуальный QA join/room/settings/stats, компактный режим для >6 плиток;
+- [x] состояния: ошибка входа, offline/online toast, отказ микрофона, 1/8, 8/8, room-full;
+- [x] чистый прогон 8/8: все 8 сессий видят roster 8/8, 7 peer connections;
+- [x] 9-й участник получает «Комната заполнена» за ~1.9 с при полной комнате;
+- [x] 6 пиров, 10 минут: roster стабилен, heap/DOM не растут, audio-элементы не накапливаются;
+- [ ] чистая Win11 VM — заблокировано: Hyper-V есть, VM/ISO нет; нужна ручная проверка;
+- [x] CI workflow создан; фактический запуск на GitHub не выполнялся (нет push);
+- [x] README, CHANGELOG 0.1.0, THIRD_PARTY_NOTICES;
+- [x] версия 0.1.0 в `package.json`, `Cargo.toml`, `tauri.conf.json`.
+
