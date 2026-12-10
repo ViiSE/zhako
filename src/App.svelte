@@ -15,6 +15,8 @@
   let joinToken = 0;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
   let unlistenLinks: (() => void) | null = null;
+  let settingsRestored = $state(false);
+  let settingsReady: Promise<void> = Promise.resolve();
 
   function stopPresenceTimer(): void {
     if (presenceTimer) clearInterval(presenceTimer);
@@ -56,23 +58,36 @@
   onMount(() => {
     let disposed = false;
 
-    void (async () => {
+    settingsReady = (async () => {
       await settings.init();
       if (disposed) return;
 
       // Restore device selection before the first microphone request.
       audio.selectedInputId = settings.values.inputId;
       audio.selectedOutputId = settings.values.outputId;
-      if (settings.values.lastCode) session.prefill(settings.values.lastCode);
-
-      unlistenLinks = await listenForJoinLinks((code) => {
-        if (!disposed) session.prefill(code);
-      });
-      if (disposed) {
-        unlistenLinks?.();
-        unlistenLinks = null;
+      if (settings.values.outputId) {
+        void remoteAudio.setSinkId(settings.values.outputId).catch(() => {
+          // The saved output may no longer exist; the settings dialog will show it.
+        });
       }
+      settingsRestored = true;
     })();
+
+    void settingsReady
+      .then(async () => {
+        if (disposed || !settingsRestored) return;
+        if (settings.values.lastCode) session.prefill(settings.values.lastCode);
+        unlistenLinks = await listenForJoinLinks((code) => {
+          if (!disposed) session.prefill(code);
+        });
+        if (disposed) {
+          unlistenLinks?.();
+          unlistenLinks = null;
+        }
+      })
+      .catch(() => {
+        // settings.init reports its own error; joining still works with defaults.
+      });
 
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
@@ -87,7 +102,7 @@
 
   // Persist device changes made from settings or the room.
   $effect(() => {
-    if (!settings.ready) return;
+    if (!settingsRestored || !settings.ready) return;
     void settings.update({
       inputId: audio.selectedInputId,
       outputId: audio.selectedOutputId,
@@ -113,6 +128,8 @@
 
     const token = ++joinToken;
     try {
+      await settingsReady;
+      if (token !== joinToken) return;
       await audio.start();
       if (token !== joinToken) return;
 

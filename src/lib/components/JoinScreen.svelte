@@ -109,7 +109,11 @@
       </button>
     </form>
 
-    <div class="mt-4 min-h-5">
+    <p class="mt-3 text-[12px] leading-[1.4] tracking-[0.1px] text-z-ink-subtle">
+      {ru.join.createHint}
+    </p>
+
+    <div class="mt-3 min-h-5">
       {#if session.error}
         <p
           id="room-code-hint"

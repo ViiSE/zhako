@@ -471,8 +471,8 @@ jitter > 60 ms.
 
 ## 10. Сборка и размер
 
-Факт MVP 0.1.0: **5.31 МБ** exe (5 313 024 байта), JS 287.97 кБ
-(gzip 101.93), CSS 26.73 кБ (gzip 8.22). WebView2 не входит в размер:
+Факт MVP 0.1.0: **5.31 МБ** exe (5 314 048 байт), JS 291.08 кБ
+(gzip 102.84), CSS 26.76 кБ (gzip 8.22). WebView2 не входит в размер:
 на Windows 10 1803+ и Windows 11 рантайм является частью ОС.
 
 Сборка с `-C target-feature=+crt-static` (`.cargo/config.toml`) убирает
@@ -561,6 +561,7 @@ Rust, те же проверки, release-сборка, проверка раз�
 - **Профиль M5:** 6 Chrome-пиров, 10 минут; roster 6/8 стабилен, JS heap 11.4–12.6 MB, DOM 215 узлов, 5 peer connections, audio-элементы не накапливаются, роста нет. CPU 6 Chrome-профилей ~3.3% от 24 ядер. `AnalyserNode` обновляет уровень не чаще 10 Гц, запись в store квантуется до 5%.
 - **Portable M5:** exe в пустой папке `portable-m5` создаёт `zhako-settings.json` рядом; `settings_path` возвращает `portable: true`; реестр — только `HKCU\Software\Classes\zhako` с путём к exe. В read-only папке — fallback `%APPDATA%\dev.zhako.desktop\settings.json`, `portable: false`.
 - **UI M5:** тёмная тема, только токены; 8 плиток в 720×560 — компактный режим (аватар 40, текст 13/10); join без обрезания.
+- **M2 (11.12.2026):** Windows exe + MacBook Chrome в одной LAN — 2/8, звук в обе стороны; reconnect после 5–10 с off-line. Hotspot iPhone: оба видят 1/8 — не обнаруживаются через сигналинг (не ICE); добавлена подсказка «один создаёт, остальные входят по коду» и диагностика relay/ICE. Кнопка «Скопировать диагностику» отдаёт JSON без кода комнаты/пароля/SDP.
 
 ## 15. Открытые вопросы
 

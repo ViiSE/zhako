@@ -1,6 +1,11 @@
 <script lang="ts">
   import { X } from "@lucide/svelte";
+  import { getVersion } from "@tauri-apps/api/app";
+  import { getRelaySockets } from "trystero";
+  import { activeRoom } from "../rtc/connection";
+  import { audio } from "../stores/audio.svelte";
   import { session } from "../stores/session.svelte";
+  import { roomIdForCode } from "../rtc/code";
   import { qualityLabel, type LinkQuality, type LinkStats } from "../rtc/stats";
   import { ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
@@ -49,6 +54,137 @@
 
   function kbps(value: number | null | undefined): string {
     return value === null || value === undefined ? ru.stats.noValue : `${Math.round(value)} kbps`;
+  }
+
+  let copyState = $state<"idle" | "copied" | "error">("idle");
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  type IcePair = {
+    localType: string | null;
+    remoteType: string | null;
+    protocol: string | null;
+    rttMs: number | null;
+  };
+
+  async function selectedIcePair(pc: RTCPeerConnection): Promise<IcePair | null> {
+    const report = await pc.getStats();
+    let pair: Record<string, unknown> | undefined;
+
+    report.forEach((entry) => {
+      const stat = entry as unknown as Record<string, unknown>;
+      if (stat.type === "transport" && typeof stat.selectedCandidatePairId === "string") {
+        pair = report.get(stat.selectedCandidatePairId) as unknown as Record<string, unknown>;
+      }
+    });
+
+    if (!pair) {
+      report.forEach((entry) => {
+        const stat = entry as unknown as Record<string, unknown>;
+        if (stat.type !== "candidate-pair") return;
+        if ((stat.selected || stat.nominated) && stat.state === "succeeded") {
+          pair = stat;
+        }
+      });
+    }
+
+    if (!pair) return null;
+
+    const localId = typeof pair.localCandidateId === "string" ? pair.localCandidateId : null;
+    const remoteId = typeof pair.remoteCandidateId === "string" ? pair.remoteCandidateId : null;
+    const local = localId ? (report.get(localId) as unknown as Record<string, unknown>) : undefined;
+    const remote = remoteId
+      ? (report.get(remoteId) as unknown as Record<string, unknown>)
+      : undefined;
+    const rtt =
+      typeof pair.currentRoundTripTime === "number"
+        ? Math.round(pair.currentRoundTripTime * 1000)
+        : null;
+
+    return {
+      localType: typeof local?.candidateType === "string" ? local.candidateType : null,
+      remoteType: typeof remote?.candidateType === "string" ? remote.candidateType : null,
+      protocol: typeof local?.protocol === "string" ? local.protocol : null,
+      rttMs: rtt,
+    };
+  }
+
+  function relayStatus(): Array<{ url: string; state: string }> {
+    try {
+      const states = ["CONNECTING", "OPEN", "CLOSING", "CLOSED"];
+      return Object.entries(getRelaySockets()).map(([url, socket]) => ({
+        url,
+        state: states[socket.readyState] ?? String(socket.readyState),
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  async function buildDiagnostics() {
+    let version = "dev";
+    try {
+      version = await getVersion();
+    } catch {
+      // browser/dev without Tauri
+    }
+
+    const peers = activeRoom.current?.getPeers() ?? {};
+    const peerRows = [];
+    for (const peer of Object.values(peers)) {
+      const link = stats.peers[peer.userId];
+      const ice = peer.connection ? await selectedIcePair(peer.connection).catch(() => null) : null;
+      peerRows.push({
+        userId: peer.userId,
+        direct: peer.direct,
+        hops: peer.hops,
+        link: link ?? null,
+        ice,
+      });
+    }
+
+    return {
+      app: "zhako",
+      version,
+      roomId: session.roomCode ? roomIdForCode(session.roomCode) : null,
+      at: new Date().toISOString(),
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+      online: navigator.onLine,
+      selfId: session.userId ?? null,
+      peers: peerRows,
+      relays: relayStatus(),
+      devices: {
+        input: audio.selectedInputId || null,
+        output: audio.selectedOutputId || null,
+      },
+    };
+  }
+
+  async function copyText(text: string): Promise<void> {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand("copy");
+    textarea.remove();
+    if (!ok) throw new Error("copy failed");
+  }
+
+  async function copyDiagnostics() {
+    try {
+      await copyText(JSON.stringify(await buildDiagnostics(), null, 2));
+      copyState = "copied";
+    } catch {
+      copyState = "error";
+    }
+    if (copyTimer) clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => (copyState = "idle"), 2500);
   }
 </script>
 
@@ -118,7 +254,23 @@
     {/if}
   </div>
 
-  <footer class="flex items-center justify-end border-t border-z-hairline px-5 py-3">
+  <footer class="flex items-center justify-between gap-3 border-t border-z-hairline px-5 py-3">
+    <div class="flex items-center gap-3">
+      <button
+        type="button"
+        onclick={copyDiagnostics}
+        class="h-9 rounded-z-md border border-z-hairline bg-z-surface-1 px-3.5 text-[14px] font-medium text-z-ink transition-colors duration-[120ms] hover:bg-z-surface-2"
+      >
+        {ru.stats.copyDiagnostics}
+      </button>
+      <span class="text-[11px] text-z-ink-tertiary" aria-live="polite">
+        {copyState === "copied"
+          ? ru.stats.copied
+          : copyState === "error"
+            ? ru.stats.copyFailed
+            : ""}
+      </span>
+    </div>
     <button
       type="button"
       onclick={onclose}

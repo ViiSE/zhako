@@ -1,6 +1,6 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-10. Этап: **MVP 0.1.0 (M5)**.
+Обновлено: 2026-12-11. Этап: **MVP 0.1.0; M2 — тест на двух машинах**.
 
 ## Окружение
 
@@ -36,9 +36,9 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 
 | Артефакт | Размер |
 | --- | --- |
-| `zhako.exe` (release, `--no-bundle`) | **5.31 MB** (5 313 024 байта) |
-| JS-бандл | 287.97 kB (gzip 101.93 kB) |
-| CSS-бандл | 26.73 kB (gzip 8.22 kB) |
+| `zhako.exe` (release, `--no-bundle`) | **5.31 MB** (5 314 048 байт) |
+| JS-бандл | 291.08 kB (gzip 102.84 kB) |
+| CSS-бандл | 26.76 kB (gzip 8.22 kB) |
 
 Бюджет ≤ 9 MB выполнен. WebView2 не входит в exe: на Windows 10 1803+ и Windows 11 рантайм является частью ОС. Static CRT убирает зависимость от VC++ Redistributable.
 
@@ -108,6 +108,16 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - **Документы:** README переписан, `CHANGELOG.md` 0.1.0, `THIRD_PARTY_NOTICES.md`, версия 0.1.0 во всех манифестах.
 - **M5-06 (чистая Win11 VM)** — заблокировано: Hyper-V есть, но VM/ISO нет; отметить как ручную проверку.
 - `npm run check` — 0 errors/0 warnings; `npm test` — **39 тестов, 6 файлов**; `npm run fmt:check` — clean; `cargo fmt --check` — clean.
+
+### M2 (11.12.2026)
+
+- **LAN:** Windows native exe + MacBook Air M1 Chrome, одна Wi-Fi/Ethernet — 2/8, звук в обе стороны, mute/PTT, stats. Работает хорошо.
+- **Reconnect:** отключение Wi-Fi на 5–10 с → «Переподключение», затем возврат в P2P. Работает.
+- **Настройки после перезапуска:** найден race — `settings.init()` ставил `ready=true` до восстановления `audio.selectedInputId`, persist-эффект перезаписывал сохранённые ID пустыми. Исправлено `settingsRestored` + `settingsReady`; `join()` ждёт restore. Проверено: FIFINE и Realtek подхватываются, `getUserMedia` использует `deviceId:{exact:FIFINE}`, JSON не затирается.
+- **iPhone hotspot:** собеседники не обнаружили друг друга (каждый в своей комнате). Это не ICE: при 1/8 не работает сигналинг. Вероятные причины — оба нажали «Создать комнату», разные коды, блокировка Nostr-релеев мобильным оператором. Добавлена подсказка на join-экране: «Один участник создаёт комнату, остальные входят по её коду».
+- **Диагностика (M2-04, частично):** в StatsDialog кнопка «Скопировать диагностику» копирует JSON: версия, userAgent/platform/online, selfId, peers (direct/hops, stats, ICE local/remote type, protocol, RTT), relay sockets, выбранные устройства. Без кода комнаты/пароля/SDP. Проверено на Tauri + Chrome: ICE host/host, UDP, direct, 5 relay-сокетов.
+- **CI formatting:** причина — CRLF на windows-latest при Prettier `endOfLine:lf`. Добавлены `.gitattributes` (`* text=auto eol=lf`), `.editorconfig`, `endOfLine:"lf"` в Prettier; `git add --renormalize .` выполнен.
+- **Размер M2:** exe 5 314 048 байт; JS 291.08 kB (gzip 102.84), CSS 26.76 kB (gzip 8.22).
 
 ### M5 security-проход
 

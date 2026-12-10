@@ -19,6 +19,7 @@ export const ru = {
     enter: "Войти",
     joining: "Подключаемся…",
     create: "Создать комнату",
+    createHint: "Один участник создаёт комнату, остальные входят по её коду.",
     fallbackError: "Не удалось подключиться к комнате.",
   },
   room: {
@@ -111,6 +112,9 @@ export const ru = {
     bitrate: "Битрейт",
     updated: "Обновляется каждые 2 секунды по данным RTCPeerConnection.",
     noValue: "—",
+    copyDiagnostics: "Скопировать диагностику",
+    copied: "Диагностика скопирована",
+    copyFailed: "Не удалось скопировать",
     quality: {
       good: "хорошая связь",
       warn: "нестабильная связь",
