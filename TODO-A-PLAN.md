@@ -177,7 +177,7 @@
 - [x] **M5-05** Проверить portable-сценарий: exe на флешке/в пустой папке, настройки рядом, нет записи в реестр (кроме deep link), нет установки. ✅ portable:true; read-only → AppData; реестр только `HKCU\Software\Classes\zhako`.
 - [ ] **M5-06** Тест на чистой Windows 11 VM без Rust/Node/VS: exe запускается, микрофон работает, входящий звонок возможен. ⛔ заблокировано: Hyper-V есть, VM/ISO нет; ручная проверка.
 - [x] **M5-07** Обновить README: что это, как запустить, ограничения (8 человек, NAT/TURN, SmartScreen, WebView2, Linux experimental), сборка, лицензия. ✅
-- [x] **M5-08** CI GitHub Actions `windows-latest`: `npm ci`, кэш cargo/npm, `npm run check`, unit-тесты, `tauri build --no-bundle`, артефакт exe, проверка размера ≤ 9 МБ. ✅ workflow создан; фактический запуск на GitHub не выполнялся.
+- [x] **M5-08** CI GitHub Actions `windows-latest`: `npm ci`, кэш cargo/npm, `npm run check`, unit-тесты, `tauri build --no-bundle`, артефакт exe, проверка размера ≤ 9 МБ. ✅ CI проверен пользователем (зелёный); добавлен `release.yml` на теги `v*` — portable exe + SHA256 в GitHub Release.
 - [x] **M5-09** Добавить third-party notices: Tauri (MIT/Apache-2.0), Trystero (MIT), Svelte (MIT), Tailwind (MIT), Lucide (ISC), Inter/JetBrains Mono (OFL). ✅ `THIRD_PARTY_NOTICES.md`.
 - [x] **M5-10** Финальный чек-лист MVP и версия `0.1.0`; тег/релиз — по команде. ✅ `CHANGELOG.md`, версия 0.1.0 во всех манифестах.
 - [x] **M5-11** Обновить `docs/path-a.md` по факту реализации (что оказалось иначе, какие версии, какие ограничения). ✅

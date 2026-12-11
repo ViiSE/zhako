@@ -111,6 +111,16 @@ CI (GitHub Actions, `windows-latest`) выполняет `npm ci`, `check`, те
 `fmt:check`, `cargo fmt --check`, release-сборку, проверку размера и загружает
 exe артефактом.
 
+Релизы создаются по тегу `v*` (`.github/workflows/release.yml`): workflow
+проверяет, что тег совпадает с версией в `package.json`, собирает portable exe,
+считает SHA256 и прикрепляет `zhako-<версия>-windows-x64.exe` к GitHub Release.
+Например:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
 ## Документация
 
 - [docs/path-a.md](docs/path-a.md) — архитектура, сигналинг, медиа, риски.
