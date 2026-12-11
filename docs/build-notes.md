@@ -37,7 +37,7 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 | Артефакт | Размер |
 | --- | --- |
 | `zhako.exe` (release, `--no-bundle`) | **5.31 MB** (5 314 048 байт) |
-| JS-бандл | 291.08 kB (gzip 102.84 kB) |
+| JS-бандл | 291.67 kB (gzip 103.02 kB) |
 | CSS-бандл | 26.76 kB (gzip 8.22 kB) |
 
 Бюджет ≤ 9 MB выполнен. WebView2 не входит в exe: на Windows 10 1803+ и Windows 11 рантайм является частью ОС. Static CRT убирает зависимость от VC++ Redistributable.
@@ -114,10 +114,11 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - **LAN:** Windows native exe + MacBook Air M1 Chrome, одна Wi-Fi/Ethernet — 2/8, звук в обе стороны, mute/PTT, stats. Работает хорошо.
 - **Reconnect:** отключение Wi-Fi на 5–10 с → «Переподключение», затем возврат в P2P. Работает.
 - **Настройки после перезапуска:** найден race — `settings.init()` ставил `ready=true` до восстановления `audio.selectedInputId`, persist-эффект перезаписывал сохранённые ID пустыми. Исправлено `settingsRestored` + `settingsReady`; `join()` ждёт restore. Проверено: FIFINE и Realtek подхватываются, `getUserMedia` использует `deviceId:{exact:FIFINE}`, JSON не затирается.
-- **iPhone hotspot:** собеседники не обнаружили друг друга (каждый в своей комнате). Это не ICE: при 1/8 не работает сигналинг. Вероятные причины — оба нажали «Создать комнату», разные коды, блокировка Nostr-релеев мобильным оператором. Добавлена подсказка на join-экране: «Один участник создаёт комнату, остальные входят по её коду».
-- **Диагностика (M2-04, частично):** в StatsDialog кнопка «Скопировать диагностику» копирует JSON: версия, userAgent/platform/online, selfId, peers (direct/hops, stats, ICE local/remote type, protocol, RTT), relay sockets, выбранные устройства. Без кода комнаты/пароля/SDP. Проверено на Tauri + Chrome: ICE host/host, UDP, direct, 5 relay-сокетов.
+- **iPhone hotspot / разные сети:** ✅ 11.12.2026 повторный тест прошёл: Windows native exe + MacBook Air M1 Chrome, 2/8, звук в обе стороны. Диагностика с обеих сторон: одинаковый `roomId` `d6e1142723cf2517`, взаимные `userId`, `direct:true`, `hops:1`, ICE `srflx/srflx` UDP, RTT 60/69 ms, loss 0–0.32%, jitter 3–6 ms, quality good. Релеи: 3–4 OPEN, один CONNECTING, один CLOSED. Первый неудачный прогон был сигналингом (каждый 1/8), не ICE; помогла подсказка «один создаёт комнату, остальные входят по коду».
+- **Диагностика (M2-04):** в StatsDialog кнопка «Скопировать диагностику» копирует JSON: версия, `roomId` (хэш), userAgent/platform/online, selfId, peers (direct/hops, stats, ICE local/remote type, protocol, RTT), relay sockets, выбранные устройства. Без кода комнаты/пароля/SDP. Проверено на Tauri + Chrome: ICE host/host в LAN и srflx/srflx через интернет, UDP, direct, 5 relay-сокетов.
 - **CI formatting:** причина — CRLF на windows-latest при Prettier `endOfLine:lf`. Добавлены `.gitattributes` (`* text=auto eol=lf`), `.editorconfig`, `endOfLine:"lf"` в Prettier; `git add --renormalize .` выполнен.
-- **Размер M2:** exe 5 314 048 байт; JS 291.08 kB (gzip 102.84), CSS 26.76 kB (gzip 8.22).
+- **Таймаут и ICE watchdog:** `join()` гоняет `ZhakoRoom.connect` через `Promise.race` с 20-секундным таймаутом; поздний room закрывается, ошибка `joinTimeout` показывается на JoinScreen, код сохраняется для повторного входа. Presence-таймер каждые 2 с смотрит `connectionState`: `failed/closed` → «нет связи», `connected` → восстановление; `disconnected` не трогаем. Проверка с мёртвым WebSocket: Trystero всё равно создаёт room и показывает 1/8, поэтому этот сценарий остаётся на диагностику, а не таймаут.
+- **Размер M2:** exe 5 314 048 байт (SHA256 `05D428C5…693692`); JS 291.67 kB (gzip 103.02), CSS 26.76 kB (gzip 8.22).
 
 ### M5 security-проход
 

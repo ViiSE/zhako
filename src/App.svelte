@@ -12,6 +12,8 @@
   import { listenForJoinLinks } from "./lib/deeplink";
   import { ru } from "./lib/i18n/ru";
 
+  const JOIN_TIMEOUT_MS = 20_000;
+
   let joinToken = 0;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
   let unlistenLinks: (() => void) | null = null;
@@ -29,7 +31,16 @@
     presenceTimer = setInterval(() => {
       const room = activeRoom.current;
       if (!room || !navigator.onLine) return;
-      const live = new Set(Object.values(room.getPeers()).map((peer) => peer.userId));
+      const peers = Object.values(room.getPeers());
+      const live = new Set(peers.map((peer) => peer.userId));
+      for (const peer of peers) {
+        const state = peer.connection?.connectionState;
+        if (state === "failed" || state === "closed") {
+          session.updatePeer(peer.userId, { lost: true });
+        } else if (state === "connected") {
+          session.updatePeer(peer.userId, { lost: false });
+        }
+      }
       for (const peer of session.peers) {
         if (!peer.isSelf && !live.has(peer.userId)) {
           remoteAudio.detach(peer.userId);
@@ -136,7 +147,7 @@
       const stream = audio.stream;
       if (!stream) throw new Error(audio.error ?? ru.errors.micUnknown);
 
-      const room = await ZhakoRoom.connect(code, stream, audio.muted, {
+      const connectPromise = ZhakoRoom.connect(code, stream, audio.muted, {
         onUserJoin: (userId) => {
           session.ensurePeer(userId);
         },
@@ -168,6 +179,27 @@
         },
       });
 
+      let timedOut = false;
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+          timedOut = true;
+          reject(new Error("join-timeout"));
+        }, JOIN_TIMEOUT_MS);
+      });
+      connectPromise
+        .then((lateRoom) => {
+          if (timedOut) void lateRoom.leave().catch(() => {});
+        })
+        .catch(() => {});
+
+      let room: ZhakoRoom;
+      try {
+        room = await Promise.race([connectPromise, timeoutPromise]);
+      } finally {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+      }
+
       if (token !== joinToken || session.state !== "joining") {
         await room.leave();
         if (session.state !== "connected") audio.stop();
@@ -183,7 +215,11 @@
       if (token !== joinToken) return;
       stopPresenceTimer();
       audio.stop();
-      session.fail(errorMessage(error));
+      session.fail(
+        error instanceof Error && error.message === "join-timeout"
+          ? ru.errors.joinTimeout
+          : errorMessage(error),
+      );
     }
   }
 
