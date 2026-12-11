@@ -12,9 +12,14 @@ export function normalizeNoiseMode(value: unknown): NoiseMode {
 
 /**
  * Whether the browser/WebView noise suppressor should be requested for a
- * microphone stream. Enhanced mode will disable browser NS once RNNoise is
- * wired in; until then it intentionally behaves like standard.
+ * microphone stream. Enhanced mode runs RNNoise instead, so the built-in
+ * suppressor is disabled there to avoid double processing.
  */
 export function browserNoiseSuppression(mode: NoiseMode, processed: boolean): boolean {
-  return processed && mode !== "off";
+  return processed && mode === "standard";
+}
+
+/** Mode to use when RNNoise initialization fails: enhanced degrades to standard. */
+export function fallbackNoiseMode(mode: NoiseMode): NoiseMode {
+  return mode === "enhanced" ? "standard" : mode;
 }

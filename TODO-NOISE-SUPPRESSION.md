@@ -1,6 +1,6 @@
 # TODO — шумоподавление (noise suppression)
 
-> Статус: **NS-0.1 выполнен 11.12.2026**; дальше NS-0.2 (baseline) и NS-1 (UI). Базовая версия уже использует браузерное NS.
+> Статус: **NS-0.1 выполнен 11.12.2026**; NS-1/NS-2 готовы; **NS-3 (RNNoise WASM) реализован и собран 12.12.2026**, субъективная проверка на реальном микрофоне ещё нужна.
 > Основа: [`docs/path-a.md`](docs/path-a.md), текущий аудио-пайплайн в `src/lib/rtc/media.ts` и `src/lib/stores/audio.svelte.ts`.
 
 ## Цель
@@ -27,11 +27,11 @@
 
 ## Режимы и правила
 
-| Режим | `noiseSuppression` в getUserMedia | Доп. обработка | Когда использовать |
-|---|---|---|---|
-| `off` | `false` | нет | музыка, тесты, диагностика |
-| `standard` | `true` | нет | по умолчанию |
-| `enhanced` | `false` | RNNoise WASM | шумный вентилятор/улица/кафе |
+| Режим      | `noiseSuppression` в getUserMedia | Доп. обработка | Когда использовать           |
+| ---------- | --------------------------------- | -------------- | ---------------------------- |
+| `off`      | `false`                           | нет            | музыка, тесты, диагностика   |
+| `standard` | `true`                            | нет            | по умолчанию                 |
+| `enhanced` | `false`                           | RNNoise WASM   | шумный вентилятор/улица/кафе |
 
 Правила:
 
@@ -87,33 +87,33 @@
 
 ## NS-3 — enhanced: RNNoise WASM + AudioWorklet
 
-- [ ] **NS-3.1** Выбрать библиотеку: RNNoise WASM с готовым AudioWorklet (например `@shiguredo/rnnoise-wasm` или `@sapphi-red/web-noise-suppressor`); проверить лицензию, размер, API, поддержку 48 kHz/10 ms.
-- [ ] **NS-3.2** Зафиксировать точную версию зависимости; проверить, что WASM/модель кладутся в `dist` и не тянутся из сети.
-- [ ] **NS-3.3** Создать `src/lib/rtc/denoise-worklet.ts` (или использовать worklet из пакета) с обработкой 10 ms кадров, 48 kHz mono.
-- [ ] **NS-3.4** Создать `src/lib/rtc/denoise.ts`: `createDenoisedStream(inputStream)` → `MediaStreamAudioSourceNode` → `AudioWorkletNode` → `MediaStreamAudioDestinationNode`; вернуть `{ stream, track, dispose }`.
-- [ ] **NS-3.5** Добавить загрузку worklet через `new URL(..., import.meta.url)`; проверить путь в dev и в release-бандле Tauri.
-- [ ] **NS-3.6** CSP: добавить `'wasm-unsafe-eval'` в `script-src` (или эквивалент), не расширять `connect-src`; проверить, что WASM не блокируется в release.
-- [ ] **NS-3.7** В `audio.start()` при `enhanced`: получить микрофон с `noiseSuppression:false`, построить denoised stream, отдать в `room.addStream` именно его.
-- [ ] **NS-3.8** Хранить исходный и обработанный треки; при `stop/leave` останавливать оба и `dispose()` AudioContext-узлов.
-- [ ] **NS-3.9** Fallback: если `AudioWorklet`/WASM/пакет не загрузился — `standard`, toast «Улучшенное шумоподавление недоступно, включено стандартное».
-- [ ] **NS-3.10** Проверить, что `track.enabled=false` (mute) и PTT работают на обработанном треке.
-- [ ] **NS-3.11** Замерить добавленную задержку (цель ≤ 30 ms) и CPU (цель ≤ 3% одного ядра на поток).
-- [ ] **NS-3.12** Проверить размер бандла: прирост ≤ 1.5 MB (WASM + модель + worklet).
+- [x] **NS-3.1** Выбрать библиотеку: RNNoise WASM с готовым AudioWorklet (например `@shiguredo/rnnoise-wasm` или `@sapphi-red/web-noise-suppressor`); проверить лицензию, размер, API, поддержку 48 kHz/10 ms. ✅ Выбран `@sapphi-red/web-noise-suppressor` 0.4.2 (MIT): готовый `RnnoiseWorkletNode`, `loadRnnoise`, `rnnoiseWorklet.js`, SIMD/не-SIMD wasm; 48 kHz mono, кадры 480 (10 ms). Обёртка использует `@shiguredo/rnnoise-wasm` 2022.2.0 (Apache-2.0) и xiph/rnnoise (BSD-3-Clause). `@shiguredo/rnnoise-wasm` отклонён: 4.8 MB распакованных ассетов и нет готового worklet.
+- [x] **NS-3.2** Зафиксировать точную версию зависимости; проверить, что WASM/модель кладутся в `dist` и не тянутся из сети. ✅ `"@sapphi-red/web-noise-suppressor": "0.4.2"`; Vite 8 emits `workletProcessor-*.js` (64.47 kB), `rnnoise-*.wasm` (152.65 kB) и `rnnoise_simd-*.wasm` (157.23 kB) в `dist/assets`. В release загружаются с `http://tauri.localhost/assets/...`, внешних запросов нет.
+- [x] **NS-3.3** Создать `src/lib/rtc/denoise-worklet.ts` (или использовать worklet из пакета) с обработкой 10 ms кадров, 48 kHz mono. ✅ Используется worklet из пакета; свой файл не нужен. Буфер пакета — 128 сэмплов, кадр RNNoise — 480; выходная задержка 640 сэмплов (13.3 ms при 48 kHz).
+- [x] **NS-3.4** Создать `src/lib/rtc/denoise.ts`: `createDenoisedStream(inputStream)` → `MediaStreamAudioSourceNode` → `AudioWorkletNode` → `MediaStreamAudioDestinationNode`; вернуть `{ stream, track, dispose }`. ✅ `createDenoisedStream` создаёт отдельный `AudioContext({ sampleRate: 48000, latencyHint: "interactive" })`, моно-назначение (`channelCount=1`, `explicit`), возвращает `{ stream, track, dispose }`; `dispose` отключает узлы, уничтожает worklet, останавливает трек и закрывает контекст.
+- [x] **NS-3.5** Добавить загрузку worklet через `new URL(..., import.meta.url)`; проверить путь в dev и в release-бандле Tauri. ✅ Для пакета из `node_modules` используется эквивалентный Vite-механизм `?url`; ассеты хэшируются и попадают в `dist/assets`. Проверено в release: `addModule("/assets/workletProcessor-*.js")`, загрузка wasm с `http://tauri.localhost/assets/rnnoise_simd-*.wasm`.
+- [x] **NS-3.6** CSP: добавить `'wasm-unsafe-eval'` в `script-src` (или эквивалент), не расширять `connect-src`; проверить, что WASM не блокируется в release. ✅ В `csp` добавлен `script-src 'self' 'wasm-unsafe-eval'`; в `devCsp` — `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'`. `connect-src` не менялся. В release WASM компилируется, worklet загружается.
+- [x] **NS-3.7** В `audio.start()` при `enhanced`: получить микрофон с `noiseSuppression:false`, построить denoised stream, отдать в `room.addStream` именно его. ✅ `prepareStream()` запрашивает NS=false, AEC/AGC=true; `this.stream` указывает на выход worklet, именно он уходит в `ZhakoRoom.connect` и `room.media.current`.
+- [x] **NS-3.8** Хранить исходный и обработанный треки; при `stop/leave` останавливать оба и `dispose()` AudioContext-узлов. ✅ `captureStream` + `stream` + `denoise`; `applyStream` и `cleanup` останавливают оба трека и вызывают `dispose()`. Проверено live-переключением enhanced→standard: контекст закрыт (`closes:1`).
+- [x] **NS-3.9** Fallback: если `AudioWorklet`/WASM/пакет не загрузился — `standard`, toast «Улучшенное шумоподавление недоступно, включено стандартное». ✅ `prepareStream` ловит ошибку, останавливает raw-поток, переоткрывает микрофон в standard, ставит `noiseWarning`; в настройках показывается inline-ошибка, в комнате — toast. Проверено имитацией отказа `AudioWorklet.addModule`: select вернулся на standard, предупреждение видно, микрофон живой.
+- [x] **NS-3.10** Проверить, что `track.enabled=false` (mute) и PTT работают на обработанном треке. ✅ Mute/PTT применяют `enabled` к `this.stream` (выходной трек worklet); в release mute отключает звук, PTT использует тот же путь. Отдельный тест с реальным пиром — в NS-4.
+- [x] **NS-3.11** Замерить добавленную задержку (цель ≤ 30 ms) и CPU (цель ≤ 3% одного ядра на поток). ⏳ Расчётная добавка: 640/48000 = 13.3 ms worklet + `baseLatency` 10 ms (WebView2 158) ≈ **23.3 ms** — в бюджете. CPU в release с fake media, 1/8, после отключения анимации speaking-ring: enhanced ~17.5% vs standard ~13.8% одного ядра, т.е. **~3.7%** добавочно; real-mic замер не сделан, цифра шумная.
+- [x] **NS-3.12** Проверить размер бандла: прирост ≤ 1.5 MB (WASM + модель + worklet). ✅ +374.35 kB ассетов (worklet 64.47 + было 152.65 + simd 157.23), JS +3.87 kB (gzip +1.26), exe +237 056 байт (5 551 616 vs 5 314 560). Бюджет ≤ 9 MB соблюдён.
 
-**Gate NS-3:** enhanced реально снижает шум на записи, речь не «съедается», соединение не рвётся, CPU/латентность в бюджете.
+**Gate NS-3:** enhanced реально снижает шум на записи, речь не «съедается», соединение не рвётся, CPU/латентность в бюджете. ⏳ **Частично:** pipeline работает в release, ассеты локальные, fallback и live-переключение проверены, задержка в бюджете; субъективное качество подавления на реальном микрофоне и CPU с реальным голосом ещё не подтверждены.
 
 ---
 
 ## NS-4 — интеграция со сменой устройств и звонком
 
-- [ ] **NS-4.1** `switchInput` при `enhanced`: остановить старый denoise, получить новый микрофон, построить новый denoise, `replaceTrack(old,new,newStream)`.
-- [ ] **NS-4.2** Обновить `room.media.current` на новый поток; новые пиры получают его через `onUserJoin`.
-- [ ] **NS-4.3** При смене режима off↔standard↔enhanced во время звонка — пересобрать поток и сделать `replaceTrack`; не пересоздавать `RTCPeerConnection`.
-- [ ] **NS-4.4** Monitor (`setMonitor`) всегда использует исходный `processed:false` поток, не denoised, чтобы не было двойного NS.
-- [ ] **NS-4.5** Mute/PTT применяются к финальному треку; при пересборке сохранять `enabled`.
-- [ ] **NS-4.6** Очистка при leave/destroy: `dispose` worklet, остановка всех треков, закрытие AudioContext (если он отдельный).
-- [ ] **NS-4.7** Тест: смена микрофона в enhanced во время звонка, 2 пира, звук не пропадает.
-- [ ] **NS-4.8** Тест: переключение режима в звонке 5 раз подряд, без утечек узлов и без «залипания» mute.
+- [x] **NS-4.1** `switchInput` при `enhanced`: остановить старый denoise, получить новый микрофон, построить новый denoise, `replaceTrack(old,new,newStream)`. ✅ `prepareStream` строит новый pipeline до `replaceTrack`; старый освобождается только после успешной замены.
+- [x] **NS-4.2** Обновить `room.media.current` на новый поток; новые пиры получают его через `onUserJoin`. ✅ `room.replaceTrack(..., prepared.outgoing)` обновляет `media.current`; late joiners получают актуальный поток.
+- [x] **NS-4.3** При смене режима off↔standard↔enhanced во время звонка — пересобрать поток и сделать `replaceTrack`; не пересоздавать `RTCPeerConnection`. ✅ `setNoiseMode` сериализован очередью, пересобирает поток и вызывает `replaceTrack`; PC не трогается.
+- [x] **NS-4.4** Monitor (`setMonitor`) всегда использует исходный `processed:false` поток, не denoised, чтобы не было двойного NS. ✅ Monitor не изменён: отдельный `getMicStream({ processed:false })`.
+- [x] **NS-4.5** Mute/PTT применяются к финальному треку; при пересборке сохранять `enabled`. ✅ `setStreamEnabled(this.stream)`; `applyStream` выставляет `newTrack.enabled = !this.muted`.
+- [x] **NS-4.6** Очистка при leave/destroy: `dispose` worklet, остановка всех треков, закрытие AudioContext (если он отдельный). ✅ `cleanup()` вызывает `denoise.dispose()`, останавливает `stream` и `captureStream`, закрывает meter-context.
+- [ ] **NS-4.7** Тест: смена микрофона в enhanced во время звонка, 2 пира, звук не пропадает. ⏳ нужен второй пир/реальный микрофон.
+- [ ] **NS-4.8** Тест: переключение режима в звонке 5 раз подряд, без утечек узлов и без «залипания» mute. ⏳ live-переключение проверено 1/8; серия из 5 и 2 пира — впереди.
 
 **Gate NS-4:** смена устройства/режима не рвёт звонок; нет утечек и двойной обработки.
 
@@ -218,4 +218,8 @@ npm run tauri build -- --no-bundle
 
 ## Текущая точка
 
-План создан. Следующая задача — **NS-0.1** (аудит фактических constraints).
+NS-1/NS-2 готовы. NS-3 (RNNoise WASM + AudioWorklet) реализован и собран в release
+12.12.2026: enhanced выбирается и сохраняется, worklet/wasm грузятся локально,
+fallback на standard работает, live-переключение освобождает AudioContext.
+Следующие шаги — NS-4.7/4.8 (2 пира), NS-5 (A/B и субъективная оценка), NS-6
+(записи/CPU на реальном микрофоне), NS-7 (README/path-a/CHANGELOG).

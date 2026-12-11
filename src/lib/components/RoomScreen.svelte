@@ -175,6 +175,10 @@
     if (audio.error) toast = audio.error;
   });
 
+  $effect(() => {
+    if (audio.noiseWarning) toast = audio.noiseWarning;
+  });
+
   async function copyCode() {
     try {
       await navigator.clipboard.writeText(code);

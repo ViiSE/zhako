@@ -106,7 +106,9 @@
   async function changeNoiseMode(event: Event) {
     const next = normalizeNoiseMode((event.currentTarget as HTMLSelectElement).value);
     noiseMode = next;
-    if (!(await audio.setNoiseMode(next))) noiseMode = audio.noiseMode;
+    await audio.setNoiseMode(next);
+    // Enhanced may fall back to standard; always reflect the effective mode.
+    noiseMode = audio.noiseMode;
   }
 
   async function resetSettings() {
@@ -205,11 +207,16 @@
       >
         <option value="standard">{ru.settings.noiseStandard}</option>
         <option value="off">{ru.settings.noiseOff}</option>
-        <option value="enhanced" disabled>{ru.settings.noiseEnhanced}</option>
+        <option value="enhanced">{ru.settings.noiseEnhanced}</option>
       </select>
       <p class="mt-1.5 text-[12px] leading-[1.4] text-z-ink-tertiary">
         {ru.settings.noiseHint}
       </p>
+      {#if audio.noiseWarning}
+        <p class="mt-1 text-[12px] leading-[1.4] text-z-danger" role="alert">
+          {audio.noiseWarning}
+        </p>
+      {/if}
     </div>
 
     <div>

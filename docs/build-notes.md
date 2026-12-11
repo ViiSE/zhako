@@ -1,22 +1,23 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-11. Этап: **MVP 0.1.0; M2 — тест на двух машинах**.
+Обновлено: 2026-12-12. Этап: **MVP 0.1.0; NS-3 (RNNoise enhanced) собран, M2 — тест на двух машинах**.
 
 ## Окружение
 
-| Компонент | Версия / путь |
-| --- | --- |
-| Rust | stable 1.93.1, host `x86_64-pc-windows-msvc` |
-| MSVC | 14.44.35207 (VS Build Tools 2022) |
-| Windows SDK | 10.0.26100.0 |
-| Node.js | v24.11.1 |
-| npm | 11.6.2 |
-| WebView2 Runtime | 158.0.4370.61 |
-| Tauri | 2.13.0 |
-| Svelte | 5.60.2 |
-| Vite | 8.4.2 |
-| Trystero | 0.27.0 (пакет `trystero` теперь реэкспортирует `@trystero-p2p/nostr`) |
-| @noble/hashes | 2.5.0 (blake3) |
+| Компонент                        | Версия / путь                                                                  |
+| -------------------------------- | ------------------------------------------------------------------------------ |
+| Rust                             | stable 1.93.1, host `x86_64-pc-windows-msvc`                                   |
+| MSVC                             | 14.44.35207 (VS Build Tools 2022)                                              |
+| Windows SDK                      | 10.0.26100.0                                                                   |
+| Node.js                          | v24.11.1                                                                       |
+| npm                              | 11.6.2                                                                         |
+| WebView2 Runtime                 | 158.0.4370.61                                                                  |
+| Tauri                            | 2.13.0                                                                         |
+| Svelte                           | 5.60.2                                                                         |
+| Vite                             | 8.4.2                                                                          |
+| Trystero                         | 0.27.0 (пакет `trystero` теперь реэкспортирует `@trystero-p2p/nostr`)          |
+| @noble/hashes                    | 2.5.0 (blake3)                                                                 |
+| @sapphi-red/web-noise-suppressor | 0.4.2 (RNNoise WASM, MIT; внутри @shiguredo/rnnoise-wasm 2022.2.0, Apache-2.0) |
 
 ## Команды
 
@@ -34,13 +35,26 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 
 ## Размер сборки (M5)
 
-| Артефакт | Размер |
-| --- | --- |
+| Артефакт                             | Размер                       |
+| ------------------------------------ | ---------------------------- |
 | `zhako.exe` (release, `--no-bundle`) | **5.31 MB** (5 314 048 байт) |
-| JS-бандл | 291.67 kB (gzip 103.02 kB) |
-| CSS-бандл | 26.76 kB (gzip 8.22 kB) |
+| JS-бандл                             | 291.67 kB (gzip 103.02 kB)   |
+| CSS-бандл                            | 26.76 kB (gzip 8.22 kB)      |
 
 Бюджет ≤ 9 MB выполнен. WebView2 не входит в exe: на Windows 10 1803+ и Windows 11 рантайм является частью ОС. Static CRT убирает зависимость от VC++ Redistributable.
+
+### Размер сборки (NS-3, 12.12.2026)
+
+| Артефакт                             | Размер                                                      |
+| ------------------------------------ | ----------------------------------------------------------- |
+| `zhako.exe` (release, `--no-bundle`) | **5.55 MB** (5 551 616 байт; +237 056 к baseline NS-1/NS-2) |
+| JS-бандл                             | 297.88 kB (gzip 104.99 kB)                                  |
+| CSS-бандл                            | 26.76 kB (gzip 8.22 kB)                                     |
+| RNNoise worklet                      | 64.47 kB                                                    |
+| RNNoise wasm (fallback)              | 152.65 kB                                                   |
+| RNNoise wasm (SIMD)                  | 157.23 kB                                                   |
+
+Итого новых ассетов ~374 kB; в WebView2 158 используется SIMD-вариант. Бюджет ≤ 9 MB и прирост ≤ 1.5 MB выполнены.
 
 ## Что проверено
 
@@ -146,6 +160,19 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Live-переключение проверено в комнате 1/8 (без второго пира): поток пересоздаётся, ошибок нет; тест с реальным пиром остаётся для Gate NS-2.
 - Exe 5 314 560 байт; JS 294.01 kB (gzip 103.73), CSS 26.76 (gzip 8.22); 7 файлов / 43 теста.
 
+### NS-3 (12.12.2026) — enhanced RNNoise
+
+- **Пакет:** `@sapphi-red/web-noise-suppressor` **0.4.2** (MIT, © 2022 翠 / green). Даёт готовый `RnnoiseWorkletNode`, `rnnoiseWorklet.js` и SIMD/не-SIMD wasm; внутри `@shiguredo/rnnoise-wasm` 2022.2.0 (Apache-2.0) и xiph/rnnoise (BSD-3-Clause). `@shiguredo/rnnoise-wasm` напрямую не выбран: 4.8 MB распакованных файлов и нет готового AudioWorklet.
+- **Пайплайн:** `src/lib/rtc/denoise.ts` — `createDenoisedStream(mediaStream)` создаёт `AudioContext({ sampleRate: 48000, latencyHint: "interactive" })`, 1-канальный `MediaStreamAudioDestinationNode`, worklet с `maxChannels: 1`; возвращает `{ stream, track, dispose }`. `dispose` отключает узлы, вызывает `destroy()`, останавливает выходной трек и закрывает контекст.
+- **Интеграция:** в `audio.svelte.ts` добавлен `prepareStream()`; в enhanced микрофон запрашивается с `noiseSuppression:false`, AEC/AGC `true`, затем строится RNNoise. `audio.stream` — это выход worklet; именно он уходит в `ZhakoRoom.connect`, `room.media.current` и `replaceTrack`. Исходный поток хранится в `captureStream` и останавливается вместе с обработкой.
+- **Fallback:** ошибка worklet/wasm/AudioContext → исходный поток останавливается, микрофон переоткрывается в `standard`, `noiseWarning` показывает inline-ошибку в настройках и toast в комнате. Проверено имитацией отказа `AudioWorklet.addModule` в release: select вернулся на standard, предупреждение видно, статус микрофона «Сигнал есть».
+- **CSP:** в `tauri.conf.json` добавлен `script-src 'self' 'wasm-unsafe-eval'` (dev: `'self' 'unsafe-inline' 'wasm-unsafe-eval'`); `connect-src` не расширялся. В release worklet и wasm грузятся с `http://tauri.localhost/assets/...`.
+- **Release smoke (WebView2 158, fake media):** enhanced выбирается (option не disabled), сохраняется в JSON и восстанавливается после перезапуска; при старте в enhanced загружаются `/assets/workletProcessor-*.js` и `/assets/rnnoise_simd-*.wasm`, `getUserMedia` получает `noiseSuppression:false`, AEC/AGC `true`; live-переключение enhanced→standard закрывает отдельный AudioContext, mode=standard, ошибок нет.
+- **Задержка:** worklet-буфер 128 сэмплов, кадр 480, выходная задержка 640 сэмплов = **13.3 ms**; `AudioContext.baseLatency` в WebView2 158 = **10 ms**; итого ~**23.3 ms** добавки — в бюджете ≤ 30 ms.
+- **CPU:** release, fake media, комната 1/8, speaking-ring animation отключена: enhanced ~17.5% vs standard ~13.8% одного ядра (Ryzen 9 5900X), т.е. ~3.7% добавочно. Это выше цели 3%, но замер шумный и сделан не на реальном голосе; при включённой анимации UI разница больше (до ~13%), поэтому цифру нельзя считать чистым CPU RNNoise.
+- **Тесты:** `denoise.test.ts` (mock AudioWorklet) проверяет граф mic→worklet→mono destination, dispose и отказ при отсутствии AudioWorklet/загрузке модуля; `noise.test.ts` — маппинг режимов и fallback. Всего 47 тестов, 8 файлов.
+- **Сборка:** exe 5 551 616 байт, JS 297.88 kB (gzip 104.99), CSS 26.76 (gzip 8.22), новые ассеты ~374 kB. `npm run check` 0/0, `npm test` 47 passed, `npm run fmt:check` clean.
+
 ### M5 security-проход
 
 - CSP: `default-src 'self'`, `connect-src 'self' https: wss:`, `media-src 'self' blob:`, `font-src 'self' data:`; `unsafe-inline` только для стилей, `unsafe-eval` нет. Dev CSP отдельно разрешает localhost и inline script только в dev.
@@ -171,6 +198,11 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 12. `bundle.targets: "all"` оставлен для будущих инсталляторов; для portable используется `--no-bundle`.
 13. **Смена хоткея:** если другое приложение уже заняло сочетание, `register` может не бросить ошибку (зависимость от ОС); UI показывает ошибку только при явном отказе. Для MVP приемлемо.
 14. **Удаление пира после аварийного kill** занимает до ~10 с (WebRTC/Trystero не всегда шлёт leave сразу). Обычный выход через кнопку убирает плитку быстрее.
+15. **RNNoise (enhanced)** режет музыку, инструменты и очень тихую речь; включать по умолчанию не стоит. Субъективное качество на реальном микрофоне ещё не записано — проверка на fake media подтверждает только работоспособность пайплайна.
+16. **Double NS detection:** fake media в WebView2 игнорирует `noiseSuppression:false` (в `getSettings()` остаётся `true`), поэтому fake-media smoke не доказывает отсутствие двойной обработки. Реальные устройства (Brio/FIFINE) в NS-0.1 честно отдавали `false`; перед релизом проверить на них.
+17. **CPU enhanced** в release с fake media/1/8: ~+3.7% одного ядра после отключения speaking-анимации; с включённой анимацией разница больше. Цель ≤ 3% не подтверждена на реальном голосе и 6 пирах.
+18. **Задержка enhanced** ~23 ms (worklet 13.3 ms + baseLatency 10 ms) сверх обычного микрофонного пути; в mesh суммируется с jitter buffer. Для музыки/инструментов используйте `off`.
+19. **CSP:** `'wasm-unsafe-eval'` добавлен только в `script-src`; это разрешает компиляцию WebAssembly, но не `eval` и не сетевые источники. `connect-src` остался прежним.
 
 ## Ручной чек-лист M0-26
 
@@ -234,4 +266,3 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - [x] CI workflow создан; фактический запуск на GitHub не выполнялся (нет push);
 - [x] README, CHANGELOG 0.1.0, THIRD_PARTY_NOTICES;
 - [x] версия 0.1.0 в `package.json`, `Cargo.toml`, `tauri.conf.json`.
-

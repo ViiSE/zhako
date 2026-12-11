@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { browserNoiseSuppression, DEFAULT_NOISE_MODE, normalizeNoiseMode } from "./noise";
+import {
+  browserNoiseSuppression,
+  DEFAULT_NOISE_MODE,
+  fallbackNoiseMode,
+  normalizeNoiseMode,
+} from "./noise";
 
 describe("normalizeNoiseMode", () => {
   it("keeps valid modes", () => {
@@ -26,7 +31,15 @@ describe("browserNoiseSuppression", () => {
   it("maps sender modes to the browser constraint", () => {
     expect(browserNoiseSuppression("off", true)).toBe(false);
     expect(browserNoiseSuppression("standard", true)).toBe(true);
-    // Enhanced still uses the browser suppressor until RNNoise lands.
-    expect(browserNoiseSuppression("enhanced", true)).toBe(true);
+    // Enhanced uses RNNoise instead; the browser suppressor stays off.
+    expect(browserNoiseSuppression("enhanced", true)).toBe(false);
+  });
+});
+
+describe("fallbackNoiseMode", () => {
+  it("degrades enhanced to standard and leaves other modes alone", () => {
+    expect(fallbackNoiseMode("enhanced")).toBe("standard");
+    expect(fallbackNoiseMode("standard")).toBe("standard");
+    expect(fallbackNoiseMode("off")).toBe("off");
   });
 });

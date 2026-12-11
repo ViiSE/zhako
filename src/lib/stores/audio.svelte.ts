@@ -10,9 +10,20 @@ import {
 } from "../rtc/media";
 import { SpeakingDetector, dbfsToLevel, rmsToDbfs } from "../rtc/levels";
 import { remoteAudio } from "../rtc/remote-audio";
-import { normalizeNoiseMode, type NoiseMode } from "../rtc/noise";
+import { fallbackNoiseMode, normalizeNoiseMode, type NoiseMode } from "../rtc/noise";
+import { createDenoisedStream, type DenoisePipeline } from "../rtc/denoise";
 
 export type AudioState = "idle" | "starting" | "ready" | "error";
+
+type PreparedStream = {
+  /** Raw microphone stream; must be stopped when the outgoing stream changes. */
+  capture: MediaStream;
+  /** Stream handed to peers and the meter (denoised in enhanced mode). */
+  outgoing: MediaStream;
+  denoise: DenoisePipeline | null;
+  /** Effective mode: enhanced falls back to standard on failure. */
+  mode: NoiseMode;
+};
 
 class AudioStore {
   state = $state<AudioState>("idle");
@@ -28,16 +39,20 @@ class AudioStore {
   selectedInputId = $state("");
   selectedOutputId = $state("");
   noiseMode = $state<NoiseMode>("standard");
+  noiseWarning = $state<string | null>(null);
 
   private context: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
+  private captureStream: MediaStream | null = null;
+  private denoise: DenoisePipeline | null = null;
   private monitorStream: MediaStream | null = null;
   private monitorSource: MediaStreamAudioSourceNode | null = null;
   private monitorGain: GainNode | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
   private detector = new SpeakingDetector();
   private pending: Promise<void> | null = null;
+  private switches: Promise<void> = Promise.resolve();
 
   async start(deviceId?: string): Promise<void> {
     if (this.state === "ready" || this.state === "starting") {
@@ -55,13 +70,16 @@ class AudioStore {
     this.error = null;
     try {
       const targetId = deviceId ?? (this.selectedInputId || undefined);
-      const stream = await getMicStream({ deviceId: targetId, noiseMode: this.noiseMode });
+      const prepared = await this.prepareStream(targetId, this.noiseMode);
+      this.noiseMode = prepared.mode;
       this.selectedInputId = targetId ?? "";
-      this.stream = stream;
+      this.captureStream = prepared.capture;
+      this.denoise = prepared.denoise;
+      this.stream = prepared.outgoing;
       this.context = new AudioContext({ sampleRate: 48000 });
       await this.context.resume();
 
-      this.source = this.context.createMediaStreamSource(stream);
+      this.source = this.context.createMediaStreamSource(prepared.outgoing);
       this.analyser = this.context.createAnalyser();
       this.analyser.fftSize = 512;
       this.analyser.smoothingTimeConstant = 0.3;
@@ -76,6 +94,45 @@ class AudioStore {
       this.state = "error";
       this.cleanup();
     }
+  }
+
+  /**
+   * Opens a mic and, for enhanced mode, builds the RNNoise pipeline around it.
+   * Any RNNoise failure is contained here: the raw stream is replaced with a
+   * fresh standard-mode stream so the caller still gets a working microphone.
+   */
+  private async prepareStream(
+    deviceId: string | undefined,
+    mode: NoiseMode,
+  ): Promise<PreparedStream> {
+    const requested = normalizeNoiseMode(mode);
+    const capture = await getMicStream({ deviceId, noiseMode: requested });
+    if (requested !== "enhanced") {
+      this.noiseWarning = null;
+      return { capture, outgoing: capture, denoise: null, mode: requested };
+    }
+
+    try {
+      const denoise = await createDenoisedStream(capture);
+      this.noiseWarning = null;
+      return { capture, outgoing: denoise.stream, denoise, mode: "enhanced" };
+    } catch (error) {
+      console.warn("[zhako] RNNoise init failed, falling back to standard", error);
+      stopStream(capture);
+      const fallbackMode = fallbackNoiseMode(requested);
+      const fallback = await getMicStream({ deviceId, noiseMode: fallbackMode });
+      this.noiseWarning = ru.settings.noiseEnhancedFailed;
+      return { capture: fallback, outgoing: fallback, denoise: null, mode: fallbackMode };
+    }
+  }
+
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.switches.then(task, task);
+    this.switches = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
 
   private startMeter(): void {
@@ -153,7 +210,11 @@ class AudioStore {
    * Swaps the capture device without recreating peer connections. The new
    * track replaces the old one on every RTCPeerConnection via Trystero.
    */
-  async switchInput(deviceId: string): Promise<boolean> {
+  switchInput(deviceId: string): Promise<boolean> {
+    return this.enqueue(() => this.doSwitchInput(deviceId));
+  }
+
+  private async doSwitchInput(deviceId: string): Promise<boolean> {
     const target = deviceId || undefined;
     if (this.state !== "ready" || !this.stream) {
       await this.start(target);
@@ -161,50 +222,61 @@ class AudioStore {
     }
     if ((target ?? "") === this.selectedInputId) return true;
 
-    let next: MediaStream;
+    let prepared: PreparedStream;
     try {
-      next = await getMicStream({ deviceId: target, noiseMode: this.noiseMode });
+      prepared = await this.prepareStream(target, this.noiseMode);
     } catch (error) {
       this.error = mapMediaError(error).message;
       return false;
     }
-    return this.applyStream(next, target);
+    const ok = await this.applyStream(prepared, target);
+    if (ok) this.noiseMode = prepared.mode;
+    return ok;
   }
 
   /**
    * Reopens the current device with another noise mode. The live track is
-   * swapped through Trystero without recreating peer connections.
+   * swapped through Trystero without recreating peer connections. Enhanced
+   * mode falls back to standard if RNNoise cannot start.
    */
-  async setNoiseMode(mode: NoiseMode): Promise<boolean> {
-    const nextMode = normalizeNoiseMode(mode);
-    if (nextMode === this.noiseMode) return true;
-    const previous = this.noiseMode;
-    this.noiseMode = nextMode;
-    if (this.state !== "ready" || !this.stream) return true;
+  setNoiseMode(mode: NoiseMode): Promise<boolean> {
+    return this.enqueue(() => this.doSetNoiseMode(mode));
+  }
 
-    let next: MediaStream;
+  private async doSetNoiseMode(mode: NoiseMode): Promise<boolean> {
+    const nextMode = normalizeNoiseMode(mode);
+    if (nextMode === this.noiseMode) {
+      this.noiseWarning = null;
+      return true;
+    }
+    const previous = this.noiseMode;
+    if (this.state !== "ready" || !this.stream) {
+      this.noiseMode = nextMode;
+      this.noiseWarning = null;
+      return true;
+    }
+
+    let prepared: PreparedStream;
     try {
-      next = await getMicStream({
-        deviceId: this.selectedInputId || undefined,
-        noiseMode: nextMode,
-      });
+      prepared = await this.prepareStream(this.selectedInputId || undefined, nextMode);
     } catch (error) {
-      this.noiseMode = previous;
       this.error = mapMediaError(error).message;
       return false;
     }
-    if (!(await this.applyStream(next, this.selectedInputId || undefined))) {
+    if (!(await this.applyStream(prepared, this.selectedInputId || undefined))) {
       this.noiseMode = previous;
+      this.noiseWarning = null;
       return false;
     }
+    this.noiseMode = prepared.mode;
     return true;
   }
 
-  private async applyStream(next: MediaStream, targetId?: string): Promise<boolean> {
+  private async applyStream(prepared: PreparedStream, targetId?: string): Promise<boolean> {
     const oldTrack = this.stream?.getAudioTracks()[0];
-    const newTrack = next.getAudioTracks()[0];
+    const newTrack = prepared.outgoing.getAudioTracks()[0];
     if (!newTrack) {
-      stopStream(next);
+      this.releasePrepared(prepared);
       this.error = ru.errors.micNoTrack;
       return false;
     }
@@ -212,9 +284,9 @@ class AudioStore {
     const room = activeRoom.current;
     if (room && oldTrack) {
       try {
-        await room.replaceTrack(oldTrack, newTrack, next);
+        await room.replaceTrack(oldTrack, newTrack, prepared.outgoing);
       } catch {
-        stopStream(next);
+        this.releasePrepared(prepared);
         this.error = ru.errors.micSwitchFailed;
         return false;
       }
@@ -223,14 +295,30 @@ class AudioStore {
     const wasMonitoring = this.monitor;
     if (wasMonitoring) this.stopMonitor();
 
-    this.stream = next;
+    const previousStream = this.stream;
+    const previousCapture = this.captureStream;
+    const previousDenoise = this.denoise;
+
+    this.stream = prepared.outgoing;
+    this.captureStream = prepared.capture;
+    this.denoise = prepared.denoise;
     this.selectedInputId = targetId ?? "";
     newTrack.enabled = !this.muted;
-    this.rebindAnalyser(next);
-    oldTrack?.stop();
+    this.rebindAnalyser(prepared.outgoing);
+
+    previousDenoise?.dispose();
+    stopStream(previousStream);
+    if (previousCapture !== previousStream) stopStream(previousCapture);
 
     if (wasMonitoring) await this.setMonitor(true);
     return true;
+  }
+
+  /** Stops a prepared stream that never became the active outgoing stream. */
+  private releasePrepared(prepared: PreparedStream): void {
+    prepared.denoise?.dispose();
+    stopStream(prepared.outgoing);
+    if (prepared.capture !== prepared.outgoing) stopStream(prepared.capture);
   }
 
   private rebindAnalyser(stream: MediaStream): void {
@@ -269,6 +357,7 @@ class AudioStore {
     this.level = 0;
     this.speaking = false;
     this.error = null;
+    this.noiseWarning = null;
   }
 
   private cleanup(): void {
@@ -277,10 +366,14 @@ class AudioStore {
     this.detector = new SpeakingDetector();
     this.source?.disconnect();
     this.analyser?.disconnect();
+    this.denoise?.dispose();
+    this.denoise = null;
     stopStream(this.stream);
+    if (this.captureStream !== this.stream) stopStream(this.captureStream);
     this.source = null;
     this.analyser = null;
     this.stream = null;
+    this.captureStream = null;
     void this.context?.close();
     this.context = null;
   }
