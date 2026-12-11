@@ -10,6 +10,7 @@ import {
 } from "../rtc/media";
 import { SpeakingDetector, dbfsToLevel, rmsToDbfs } from "../rtc/levels";
 import { remoteAudio } from "../rtc/remote-audio";
+import { normalizeNoiseMode, type NoiseMode } from "../rtc/noise";
 
 export type AudioState = "idle" | "starting" | "ready" | "error";
 
@@ -26,6 +27,7 @@ class AudioStore {
   outputs = $state<MediaDeviceInfo[]>([]);
   selectedInputId = $state("");
   selectedOutputId = $state("");
+  noiseMode = $state<NoiseMode>("standard");
 
   private context: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
@@ -53,7 +55,7 @@ class AudioStore {
     this.error = null;
     try {
       const targetId = deviceId ?? (this.selectedInputId || undefined);
-      const stream = await getMicStream({ deviceId: targetId });
+      const stream = await getMicStream({ deviceId: targetId, noiseMode: this.noiseMode });
       this.selectedInputId = targetId ?? "";
       this.stream = stream;
       this.context = new AudioContext({ sampleRate: 48000 });
@@ -159,16 +161,47 @@ class AudioStore {
     }
     if ((target ?? "") === this.selectedInputId) return true;
 
-    const oldStream = this.stream;
-    const oldTrack = oldStream.getAudioTracks()[0];
     let next: MediaStream;
     try {
-      next = await getMicStream({ deviceId: target });
+      next = await getMicStream({ deviceId: target, noiseMode: this.noiseMode });
     } catch (error) {
       this.error = mapMediaError(error).message;
       return false;
     }
+    return this.applyStream(next, target);
+  }
 
+  /**
+   * Reopens the current device with another noise mode. The live track is
+   * swapped through Trystero without recreating peer connections.
+   */
+  async setNoiseMode(mode: NoiseMode): Promise<boolean> {
+    const nextMode = normalizeNoiseMode(mode);
+    if (nextMode === this.noiseMode) return true;
+    const previous = this.noiseMode;
+    this.noiseMode = nextMode;
+    if (this.state !== "ready" || !this.stream) return true;
+
+    let next: MediaStream;
+    try {
+      next = await getMicStream({
+        deviceId: this.selectedInputId || undefined,
+        noiseMode: nextMode,
+      });
+    } catch (error) {
+      this.noiseMode = previous;
+      this.error = mapMediaError(error).message;
+      return false;
+    }
+    if (!(await this.applyStream(next, this.selectedInputId || undefined))) {
+      this.noiseMode = previous;
+      return false;
+    }
+    return true;
+  }
+
+  private async applyStream(next: MediaStream, targetId?: string): Promise<boolean> {
+    const oldTrack = this.stream?.getAudioTracks()[0];
     const newTrack = next.getAudioTracks()[0];
     if (!newTrack) {
       stopStream(next);
@@ -191,7 +224,7 @@ class AudioStore {
     if (wasMonitoring) this.stopMonitor();
 
     this.stream = next;
-    this.selectedInputId = target ?? "";
+    this.selectedInputId = targetId ?? "";
     newTrack.enabled = !this.muted;
     this.rebindAnalyser(next);
     oldTrack?.stop();

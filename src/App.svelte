@@ -76,6 +76,7 @@
       // Restore device selection before the first microphone request.
       audio.selectedInputId = settings.values.inputId;
       audio.selectedOutputId = settings.values.outputId;
+      audio.noiseMode = settings.values.noiseMode;
       if (settings.values.outputId) {
         void remoteAudio.setSinkId(settings.values.outputId).catch(() => {
           // The saved output may no longer exist; the settings dialog will show it.
@@ -117,6 +118,7 @@
     void settings.update({
       inputId: audio.selectedInputId,
       outputId: audio.selectedOutputId,
+      noiseMode: audio.noiseMode,
     });
   });
 

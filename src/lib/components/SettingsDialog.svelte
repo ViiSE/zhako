@@ -5,6 +5,7 @@
   import { settings } from "../stores/settings.svelte";
   import { remoteAudio } from "../rtc/remote-audio";
   import { DEFAULT_PTT_SHORTCUT } from "../rtc/ptt-shortcut";
+  import { normalizeNoiseMode, type NoiseMode } from "../rtc/noise";
   import { acceleratorFromEvent } from "../rtc/shortcut";
   import { formatShortcut, ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
@@ -22,6 +23,7 @@
   let dialogEl = $state<HTMLDialogElement>();
   let inputId = $state("");
   let outputId = $state("");
+  let noiseMode = $state<NoiseMode>("standard");
   let sinkSupported = $state(remoteAudio.supportsSinkId());
   let version = $state<string>(ru.app.version);
   let capturing = $state(false);
@@ -40,6 +42,7 @@
     if (!open) return;
     inputId = audio.selectedInputId;
     outputId = audio.selectedOutputId;
+    noiseMode = audio.noiseMode;
     sinkSupported = remoteAudio.supportsSinkId();
     capturing = false;
     captureError = null;
@@ -100,6 +103,12 @@
     if (audio.outputError) outputId = audio.selectedOutputId;
   }
 
+  async function changeNoiseMode(event: Event) {
+    const next = normalizeNoiseMode((event.currentTarget as HTMLSelectElement).value);
+    noiseMode = next;
+    if (!(await audio.setNoiseMode(next))) noiseMode = audio.noiseMode;
+  }
+
   async function resetSettings() {
     if (!resetArmed) {
       resetArmed = true;
@@ -112,8 +121,10 @@
     await settings.reset();
     inputId = "";
     outputId = "";
+    noiseMode = "standard";
     await audio.switchInput("");
     await audio.setOutput("");
+    await audio.setNoiseMode("standard");
     resetMessage = ru.settings.resetDone;
   }
 </script>
@@ -180,6 +191,25 @@
           {audio.outputError}
         </p>
       {/if}
+    </div>
+
+    <div>
+      <label for="settings-noise" class="mb-2 block text-[12px] tracking-[0.1px] text-z-ink-muted">
+        {ru.settings.noise}
+      </label>
+      <select
+        id="settings-noise"
+        value={noiseMode}
+        onchange={changeNoiseMode}
+        class="h-10 w-full rounded-z-md border border-z-hairline bg-z-canvas px-3 text-[14px] text-z-ink focus:border-z-hairline-strong focus:outline-2 focus:outline-offset-2 focus:outline-z-primary"
+      >
+        <option value="standard">{ru.settings.noiseStandard}</option>
+        <option value="off">{ru.settings.noiseOff}</option>
+        <option value="enhanced" disabled>{ru.settings.noiseEnhanced}</option>
+      </select>
+      <p class="mt-1.5 text-[12px] leading-[1.4] text-z-ink-tertiary">
+        {ru.settings.noiseHint}
+      </p>
     </div>
 
     <div>

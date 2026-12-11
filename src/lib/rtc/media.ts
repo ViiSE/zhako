@@ -1,4 +1,5 @@
 import { ru } from "../i18n/ru";
+import { browserNoiseSuppression, normalizeNoiseMode, type NoiseMode } from "./noise";
 
 export type MicErrorCode =
   "denied" | "not-found" | "busy" | "insecure" | "overconstrained" | "unknown";
@@ -47,6 +48,8 @@ export type MicOptions = {
   deviceId?: string;
   /** false disables AEC/NS/AGC for a clean loopback monitor. */
   processed?: boolean;
+  /** Browser noise suppression mode; ignored when processed=false. */
+  noiseMode?: NoiseMode;
 };
 
 export async function getMicStream(options: MicOptions = {}): Promise<MediaStream> {
@@ -55,11 +58,12 @@ export async function getMicStream(options: MicOptions = {}): Promise<MediaStrea
   }
 
   const processed = options.processed ?? true;
+  const noiseMode = normalizeNoiseMode(options.noiseMode);
   const audio: MediaTrackConstraints = {
     channelCount: 1,
     sampleRate: 48000,
     echoCancellation: processed,
-    noiseSuppression: processed,
+    noiseSuppression: browserNoiseSuppression(noiseMode, processed),
     autoGainControl: processed,
   };
   if (options.deviceId) audio.deviceId = { exact: options.deviceId };

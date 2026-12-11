@@ -120,6 +120,32 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - **Таймаут и ICE watchdog:** `join()` гоняет `ZhakoRoom.connect` через `Promise.race` с 20-секундным таймаутом; поздний room закрывается, ошибка `joinTimeout` показывается на JoinScreen, код сохраняется для повторного входа. Presence-таймер каждые 2 с смотрит `connectionState`: `failed/closed` → «нет связи», `connected` → восстановление; `disconnected` не трогаем. Проверка с мёртвым WebSocket: Trystero всё равно создаёт room и показывает 1/8, поэтому этот сценарий остаётся на диагностику, а не таймаут.
 - **Размер M2:** exe 5 314 048 байт (SHA256 `05D428C5…693692`); JS 291.67 kB (gzip 103.02), CSS 26.76 kB (gzip 8.22).
 
+### NS-0.1 (11.12.2026)
+
+- **WebView2 158, Brio 90:** `getSupportedConstraints()` заявляет `noiseSuppression`, `echoCancellation`, `autoGainControl`, `voiceIsolation` — все `true`.
+- **processed:true:** `getSettings()` → `channelCount:1`, `sampleRate:48000`, AEC/NS/AGC `true`, `voiceIsolation:false`, `latency:0.01`; устройство Brio 90.
+- **processed:false (monitor):** `channelCount:2` (constraint 1 не exact), AEC/NS/AGC `false` — обработка реально отключается.
+- **voiceIsolation:** запрос `true` не меняет `getSettings()` (`false`); полагаться нельзя, оставляем `standard` NS.
+- **Вывод:** встроенный NS уже работает; для `off` нужно явно ставить `noiseSuppression:false`; `enhanced` остаётся RNNoise WASM.
+
+### NS-0.2 (11.12.2026) — baseline
+
+- Записи через `MediaRecorder` (webm/opus, 48 kHz mono) в Tauri WebView2: `Brio 90` ambient standard RMS 0.0341 / off 0.0259; `FIFINE K678` standard 3.1e-5 / off 5.6e-5. Уровни не сравнимы между устройствами из-за разного gain/AGC.
+- Реальная речь (FIFINE, 30 с): standard `ns-user-speech-standard.webm` — RMS 0.0612, peak 1.0 (клиппинг); off `ns-user-speech-off.webm` — RMS 0.0386, peak 0.547. `noiseSuppression` в `getSettings()` соответствует режиму. Standard RMS выше из-за AGC/NS, а не обязательно из-за лучшего качества.
+- Попытка автоматически записать речь/музыку через TTS и `SoundPlayer` не удалась: вывод уходил в наушники/был не слышен микрофону, записи дали RMS ~1e-6.
+- Для полноценного NS-0.2 нужна ручная запись внешней музыки и субъективное сравнение standard/off на слух; текущие файлы — ambient + речь. RMS с AGC не показывает качество подавления.
+
+### NS-1/NS-2 (11.12.2026)
+
+- Добавлен `NoiseMode = off|standard|enhanced`; default `standard`; `enhanced` скрыт/disabled до NS-3.
+- `SettingsValues.noiseMode` сохраняется в portable JSON, валидируется при загрузке, восстанавливается при старте; сброс возвращает `standard`.
+- `SettingsDialog`: select «Шумоподавление» (Стандартное/Выключено), живое переключение через `audio.setNoiseMode` → новый поток + `replaceTrack`.
+- `getMicStream` принимает `noiseMode`: `off` → `noiseSuppression:false`, AEC/AGC остаются `true`; `standard` → все три `true`.
+- Проверено на release exe: `off` реально даёт `getSettings().noiseSuppression === false`; `standard` — `true`; при обоих AEC/AGC `true`, deviceId FIFINE сохраняется.
+- Persistence: off → restart → off; standard — default/после reset.
+- Live-переключение проверено в комнате 1/8 (без второго пира): поток пересоздаётся, ошибок нет; тест с реальным пиром остаётся для Gate NS-2.
+- Exe 5 314 560 байт; JS 294.01 kB (gzip 103.73), CSS 26.76 (gzip 8.22); 7 файлов / 43 теста.
+
 ### M5 security-проход
 
 - CSP: `default-src 'self'`, `connect-src 'self' https: wss:`, `media-src 'self' blob:`, `font-src 'self' data:`; `unsafe-inline` только для стилей, `unsafe-eval` нет. Dev CSP отдельно разрешает localhost и inline script только в dev.

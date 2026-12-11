@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { load, type Store } from "@tauri-apps/plugin-store";
+import { DEFAULT_NOISE_MODE, normalizeNoiseMode, type NoiseMode } from "../rtc/noise";
 import { DEFAULT_PTT_SHORTCUT } from "../rtc/ptt-shortcut";
 
 export type SettingsValues = {
@@ -7,6 +8,7 @@ export type SettingsValues = {
   outputId: string;
   pttShortcut: string;
   lastCode: string;
+  noiseMode: NoiseMode;
 };
 
 const DEFAULTS: SettingsValues = {
@@ -14,6 +16,7 @@ const DEFAULTS: SettingsValues = {
   outputId: "",
   pttShortcut: DEFAULT_PTT_SHORTCUT,
   lastCode: "",
+  noiseMode: DEFAULT_NOISE_MODE,
 };
 
 const LOCAL_KEY = "zhako-settings-v1";
@@ -41,6 +44,14 @@ class SettingsStore {
     return this.initPromise;
   }
 
+  private normalizeValues(saved: Partial<SettingsValues> | null | undefined): SettingsValues {
+    return {
+      ...DEFAULTS,
+      ...(saved ?? {}),
+      noiseMode: normalizeNoiseMode(saved?.noiseMode),
+    };
+  }
+
   private async doInit(): Promise<void> {
     if (!isTauri()) {
       this.restoreLocal();
@@ -53,7 +64,7 @@ class SettingsStore {
       const store = await load(info.path, { autoSave: 200 });
       this.store = store;
       const saved = await store.get<Partial<SettingsValues>>("settings");
-      this.values = { ...DEFAULTS, ...(saved ?? {}) };
+      this.values = this.normalizeValues(saved);
     } catch (error) {
       this.error = error instanceof Error ? error.message : String(error);
       console.error("[zhako] settings load failed", error);
@@ -66,7 +77,7 @@ class SettingsStore {
       const raw = localStorage.getItem(LOCAL_KEY);
       if (!raw) return;
       const saved = JSON.parse(raw) as Partial<SettingsValues>;
-      this.values = { ...DEFAULTS, ...saved };
+      this.values = this.normalizeValues(saved);
     } catch {
       // A corrupt local blob should never block startup.
     }
@@ -78,7 +89,8 @@ class SettingsStore {
       next.inputId === this.values.inputId &&
       next.outputId === this.values.outputId &&
       next.pttShortcut === this.values.pttShortcut &&
-      next.lastCode === this.values.lastCode
+      next.lastCode === this.values.lastCode &&
+      next.noiseMode === this.values.noiseMode
     ) {
       return;
     }
