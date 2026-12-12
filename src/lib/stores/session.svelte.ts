@@ -1,4 +1,4 @@
-import { ru } from "../i18n/ru";
+import { peerNameFor, selfNameFor } from "../rtc/name";
 
 export type SessionState = "idle" | "joining" | "connected" | "reconnecting" | "error";
 
@@ -13,12 +13,12 @@ export type Peer = {
   isSelf?: boolean;
 };
 
-export function peerFromUserId(userId: string): Peer {
-  const short = userId.slice(0, 4).toUpperCase();
+export function peerFromUserId(userId: string, displayName = ""): Peer {
+  const { name, initials } = peerNameFor(userId, displayName);
   return {
     userId,
-    name: ru.peer.guest(short),
-    initials: short.slice(0, 2),
+    name,
+    initials,
     speaking: false,
     level: 0,
     muted: false,
@@ -26,11 +26,12 @@ export function peerFromUserId(userId: string): Peer {
   };
 }
 
-export function selfPeer(userId: string): Peer {
+export function selfPeer(userId: string, displayName = ""): Peer {
+  const { name, initials } = selfNameFor(displayName);
   return {
     userId,
-    name: ru.peer.you,
-    initials: "ВЫ",
+    name,
+    initials,
     speaking: false,
     level: 0,
     muted: false,
@@ -104,10 +105,10 @@ export class SessionStore {
     this.peers = peer.isSelf ? [peer, ...this.peers] : [...this.peers, peer];
   }
 
-  ensurePeer(userId: string): Peer {
+  ensurePeer(userId: string, displayName = ""): Peer {
     const existing = this.peers.find((peer) => peer.userId === userId);
     if (existing) return existing;
-    const created = peerFromUserId(userId);
+    const created = peerFromUserId(userId, displayName);
     this.addPeer(created);
     return created;
   }

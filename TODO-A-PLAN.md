@@ -207,6 +207,7 @@
 - [x] **X-02** На каждом Gate перечитывать риски из `docs/path-a.md` §13 и отмечать, что подтвердилось/изменилось. Риски WebView2/эха/PBKDF2 проверены; RAM-риск подтвердился.
 - [x] **X-03** Security-проход перед M5: CSP, capabilities, отсутствие кода комнаты в логах, `track.enabled` при mute, очистка stream при leave. ✅ CSP без `unsafe-eval`; capabilities без fs/http/shell; код комнаты не логируется; mute через `track.enabled=false`; leave останавливает room/audio/mic.
 - [x] **X-04** Список post-MVP (не делать сейчас): TURN по умолчанию, супернода/mix-minus, forwarding, EN-локаль, запись, screen share, мобилки. ✅ зафиксирован в `docs/path-a.md` §15.
+- [x] **X-05** Ник участника и аватарки: `displayName` в настройках, presence `{ muted, name }`, фолбэк «Гость XXXX», live-обновление; цвет аватарки — FNV-1a от `userId` → 10 приглушённых цветов. Проверено двумя Chrome, скриншот `.artifacts/name-avatars.png`.
 
 ---
 
@@ -220,4 +221,4 @@ M3 формально зависит от M2, но реализован и пр�
 
 ## Текущая точка
 
-ENV, M0, M1, M3, M4, M5 и M2 закрыты. M2-03 пройден 11.12.2026: Windows + Mac через iPhone hotspot, 2/8, `srflx/srflx` UDP, RTT 60/69 ms, loss 0–0.32%. M2-04 реализован: join timeout 20 с, ICE failed/closed → «нет связи», повторный вход. M5-06 (чистая Win11 VM) и фактический запуск CI — ручные/после push. Следующая задача: **M6-01** (TURN) или тег `v0.1.0`.
+ENV, M0, M1, M3, M4, M5 и M2 закрыты. M2-03 пройден 11.12.2026: Windows + Mac через iPhone hotspot, 2/8, `srflx/srflx` UDP, RTT 60/69 ms, loss 0–0.32%. M2-04 реализован: join timeout 20 с, ICE failed/closed → «нет связи», повторный вход. 12.12.2026 добавлены ники и аватарки (X-05). M5-06 (чистая Win11 VM) и фактический запуск CI — ручные/после push. Следующая задача: **M6-01** (TURN) или тег `v0.1.0`.

@@ -1,6 +1,9 @@
-import { joinRoom, type PeerInfo, type Room, type RoomError } from "trystero";
+import { joinRoom, type PeerInfo, type Room, type RoomError, type UserState } from "trystero";
 import { ru } from "../i18n/ru";
 import { roomIdForCode } from "./code";
+import { presenceFrom, type RoomPresence } from "./presence";
+
+export type { RoomPresence } from "./presence";
 
 export const APP_ID = "zhako";
 export const MAX_USERS = 8;
@@ -31,10 +34,10 @@ export function roomErrorMessage(error: RoomError): string {
 }
 
 export type RoomHandlers = {
-  onUserJoin: (userId: string) => void;
+  onUserJoin: (userId: string, presence: RoomPresence) => void;
   onUserLeave: (userId: string) => void;
   onStream: (userId: string, stream: MediaStream) => void;
-  onMute: (userId: string, muted: boolean) => void;
+  onPresence: (userId: string, presence: RoomPresence) => void;
   onError: (error: RoomError) => void;
 };
 
@@ -43,19 +46,25 @@ export type RoomHandlers = {
  * transport events into app-level callbacks. No manual offer/answer.
  */
 export class ZhakoRoom {
+  private presence: RoomPresence;
+  private presenceQueue: Promise<void> = Promise.resolve();
+
   private constructor(
     private readonly room: Room,
     private readonly unsubs: Array<() => void>,
-    private readonly muteState: { set: (value: { muted: boolean }) => Promise<void> },
+    private readonly presenceState: UserState<RoomPresence>,
     readonly selfId: string,
     private readonly media: { current: MediaStream },
-    private muted: { current: boolean },
-  ) {}
+    presence: RoomPresence,
+  ) {
+    this.presence = presence;
+  }
 
   static async connect(
     code: string,
     stream: MediaStream,
     initialMuted: boolean,
+    initialName: string,
     handlers: RoomHandlers,
   ): Promise<ZhakoRoom> {
     const room = joinRoom(
@@ -64,9 +73,8 @@ export class ZhakoRoom {
     );
 
     const self = await room.getSelf();
-    const muteState = room.makeUserState<{ muted: boolean }>("zhako-presence", {
-      muted: initialMuted,
-    });
+    const initialPresence = presenceFrom({ muted: initialMuted, name: initialName });
+    const presenceState = room.makeUserState<RoomPresence>("zhako-presence", initialPresence);
     const media = { current: stream };
 
     const unsubs: Array<() => void> = [
@@ -76,7 +84,7 @@ export class ZhakoRoom {
           // addStream only covers peers that exist at call time; send the
           // current stream explicitly to late joiners (and replayed peers).
           void room.addStream(media.current, { target: userId }).catch(() => {});
-          handlers.onUserJoin(userId);
+          handlers.onUserJoin(userId, presenceFrom(presenceState.get(userId)));
         },
         { replay: true },
       ),
@@ -97,31 +105,44 @@ export class ZhakoRoom {
         { replay: true },
       ),
       room.onError((error) => handlers.onError(error)),
-      muteState.onChange(
+      presenceState.onChange(
         (value, context) => {
           if (context.self) return;
-          handlers.onMute(context.userId, value?.muted ?? false);
+          handlers.onPresence(context.userId, presenceFrom(value));
         },
         { replay: true },
       ),
     ];
 
-    await muteState.set({ muted: initialMuted });
+    await presenceState.set(initialPresence);
     // Trystero keeps this stream for current and future peers.
     await room.addStream(stream);
 
-    return new ZhakoRoom(room, unsubs, muteState, self.userId, media, {
-      current: initialMuted,
-    });
+    return new ZhakoRoom(room, unsubs, presenceState, self.userId, media, initialPresence);
+  }
+
+  private updatePresence(patch: Partial<RoomPresence>): Promise<void> {
+    this.presence = presenceFrom({ ...this.presence, ...patch });
+    const snapshot = this.presence;
+    const run = this.presenceQueue.then(() => this.presenceState.set(snapshot));
+    // Keep later updates flowing even if this one fails.
+    this.presenceQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   async setMuted(muted: boolean): Promise<void> {
-    this.muted.current = muted;
-    await this.muteState.set({ muted });
+    await this.updatePresence({ muted });
+  }
+
+  async setName(name: string): Promise<void> {
+    await this.updatePresence({ name });
   }
 
   /**
-   * Re-announces the current stream and mute state after the network returns.
+   * Re-announces the current stream and presence after the network returns.
    * Existing tracks are harmless to re-offer; the catch keeps a closed peer
    * from blocking the rest of the roster.
    */
@@ -132,7 +153,7 @@ export class ZhakoRoom {
         .filter((peer) => peer.userId !== this.selfId)
         .map((peer) => this.room.addStream(this.media.current, { target: peer.userId })),
     );
-    await this.muteState.set({ muted: this.muted.current }).catch(() => {});
+    await this.updatePresence({}).catch(() => {});
   }
 
   /** Replaces the outgoing mic track on every peer without renegotiating. */

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { MicOff, Signal, WifiOff } from "@lucide/svelte";
   import type { Peer } from "../stores/session.svelte";
+  import { avatarColor } from "../rtc/avatar";
   import type { LinkQuality } from "../rtc/stats";
   import { ru } from "../i18n/ru";
 
@@ -33,6 +34,7 @@
               ? ru.peer.status.muted
               : ru.peer.status.idle,
   );
+  let statusText = $derived(peer.isSelf ? `${ru.peer.youSuffix} · ${status}` : status);
 
   let qualityColor = $derived(
     quality === "bad" ? "text-z-danger" : quality === "warn" ? "text-z-warning" : "text-z-success",
@@ -48,6 +50,7 @@
   );
   let showQuality = $derived(!peer.isSelf && (quality === "warn" || quality === "bad"));
   let glow = $derived(peer.speaking ? Math.round(4 + peer.level * 8) : 0);
+  let avatarBackground = $derived(avatarColor(peer.userId));
 </script>
 
 <article
@@ -75,7 +78,8 @@
     <div
       class="grid {compact
         ? 'h-10 w-10 text-[13px]'
-        : 'h-12 w-12 text-[15px]'} place-items-center rounded-full bg-z-surface-3 font-semibold leading-[1.4] tracking-[-0.1px] text-z-ink"
+        : 'h-12 w-12 text-[15px]'} place-items-center rounded-full font-semibold leading-[1.4] tracking-[-0.1px] text-z-ink ring-1 ring-inset ring-white/10"
+      style="background-color: {avatarBackground}"
       aria-hidden="true"
     >
       {peer.initials}
@@ -95,7 +99,7 @@
         ? 'text-[10px]'
         : 'text-[11px]'} leading-[1.4] tracking-[0.1px] {statusTone}"
     >
-      {status}
+      {statusText}
     </p>
   </div>
 

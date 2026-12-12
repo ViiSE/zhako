@@ -8,7 +8,8 @@
   import { selfPeer, session } from "./lib/stores/session.svelte";
   import { activeRoom } from "./lib/rtc/connection";
   import { remoteAudio } from "./lib/rtc/remote-audio";
-  import { ZhakoRoom, roomErrorMessage } from "./lib/rtc/room";
+  import { ZhakoRoom, roomErrorMessage, type RoomPresence } from "./lib/rtc/room";
+  import { normalizeDisplayName, peerNameFor } from "./lib/rtc/name";
   import { listenForJoinLinks } from "./lib/deeplink";
   import { ru } from "./lib/i18n/ru";
 
@@ -53,6 +54,13 @@
   function errorMessage(error: unknown): string {
     if (error instanceof Error && error.message) return error.message;
     return ru.join.fallbackError;
+  }
+
+  /** Applies a broadcast presence payload to the roster. */
+  function applyPresence(userId: string, presence: RoomPresence): void {
+    const { name, initials } = peerNameFor(userId, presence.name);
+    session.ensurePeer(userId, presence.name);
+    session.updatePeer(userId, { name, initials, muted: presence.muted });
   }
 
   function handleOffline(): void {
@@ -119,6 +127,7 @@
       inputId: audio.selectedInputId,
       outputId: audio.selectedOutputId,
       noiseMode: audio.noiseMode,
+      displayName: settings.values.displayName,
     });
   });
 
@@ -143,15 +152,20 @@
     try {
       await settingsReady;
       if (token !== joinToken) return;
+      const displayName = normalizeDisplayName(settings.values.displayName);
+      if (displayName !== settings.values.displayName) {
+        await settings.update({ displayName });
+        if (token !== joinToken) return;
+      }
       await audio.start();
       if (token !== joinToken) return;
 
       const stream = audio.stream;
       if (!stream) throw new Error(audio.error ?? ru.errors.micUnknown);
 
-      const connectPromise = ZhakoRoom.connect(code, stream, audio.muted, {
-        onUserJoin: (userId) => {
-          session.ensurePeer(userId);
+      const connectPromise = ZhakoRoom.connect(code, stream, audio.muted, displayName, {
+        onUserJoin: (userId, presence) => {
+          applyPresence(userId, presence);
         },
         onUserLeave: (userId) => {
           remoteAudio.detach(userId);
@@ -163,9 +177,8 @@
             session.updatePeer(userId, { speaking, level });
           });
         },
-        onMute: (userId, muted) => {
-          session.ensurePeer(userId);
-          session.updatePeer(userId, { muted });
+        onPresence: (userId, presence) => {
+          applyPresence(userId, presence);
         },
         onError: (roomError) => {
           const message = roomErrorMessage(roomError);
@@ -210,7 +223,7 @@
 
       activeRoom.current = room;
       session.enter(room.selfId);
-      session.addPeer(selfPeer(room.selfId));
+      session.addPeer(selfPeer(room.selfId, displayName));
       startPresenceTimer();
       void settings.update({ lastCode: code });
     } catch (error) {

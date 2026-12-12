@@ -9,6 +9,7 @@
   import { acceleratorFromEvent } from "../rtc/shortcut";
   import { formatShortcut, ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
+  import NameInput from "./NameInput.svelte";
 
   let {
     open = false,
@@ -151,6 +152,8 @@
   </header>
 
   <div class="space-y-5 p-5">
+    <NameInput id="settings-name" />
+
     <div>
       <label for="settings-mic" class="mb-2 block text-[12px] tracking-[0.1px] text-z-ink-muted">
         {ru.settings.mic}

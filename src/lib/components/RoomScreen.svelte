@@ -4,6 +4,7 @@
   import { formatRoomCode } from "../room-code";
   import { roomIdForCode } from "../rtc/code";
   import { inviteUrl } from "../rtc/invite";
+  import { normalizeDisplayName, selfNameFor } from "../rtc/name";
   import { rosterSeal, sasEmoji, shortUserId } from "../rtc/sas";
   import { session } from "../stores/session.svelte";
   import { audio } from "../stores/audio.svelte";
@@ -127,6 +128,16 @@
   $effect(() => {
     const muted = audio.muted;
     void activeRoom.current?.setMuted(muted).catch(() => {});
+  });
+
+  // Keep the local tile and the live presence in sync with the saved name.
+  $effect(() => {
+    const displayName = normalizeDisplayName(settings.values.displayName);
+    const userId = session.userId;
+    if (!userId) return;
+    const { name, initials } = selfNameFor(displayName);
+    untrack(() => session.updatePeer(userId, { name, initials }));
+    void activeRoom.current?.setName(displayName).catch(() => {});
   });
 
   // Announce roster changes once, not on every level update.

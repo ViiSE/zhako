@@ -149,6 +149,18 @@ describe("session roster", () => {
     expect(store.peers[0]).toMatchObject({ speaking: true, muted: true });
   });
 
+  it("uses a broadcast nickname when creating a peer", () => {
+    const store = createSessionStore();
+    const created = store.ensurePeer("abcdef123456", "Аня Петрова");
+    expect(created.name).toBe("Аня Петрова");
+    expect(created.initials).toBe("АП");
+  });
+
+  it("labels the self tile with the saved nickname or «Вы»", () => {
+    expect(selfPeer("self")).toMatchObject({ name: "Вы", initials: "ВЫ", isSelf: true });
+    expect(selfPeer("self", "Аня")).toMatchObject({ name: "Аня", initials: "АН" });
+  });
+
   it("removes a peer without touching the others", () => {
     const store = createSessionStore();
     store.addPeer(selfPeer("self"));

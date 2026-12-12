@@ -22,6 +22,11 @@ export const ru = {
     createHint: "Один участник создаёт комнату, остальные входят по её коду.",
     fallbackError: "Не удалось подключиться к комнате.",
   },
+  name: {
+    label: "Ваше имя",
+    placeholder: "Например, Аня",
+    hint: "До 32 символов. Имя видят только участники комнаты.",
+  },
   room: {
     copyCode: "Скопировать код комнаты",
     copyInvite: "Скопировать ссылку-приглашение",
@@ -51,6 +56,7 @@ export const ru = {
   },
   peer: {
     you: "Вы",
+    youSuffix: "(Это Вы)",
     guest: (short: string) => `Гость ${short}`,
     status: {
       lost: "нет связи",

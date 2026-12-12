@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { load, type Store } from "@tauri-apps/plugin-store";
+import { normalizeDisplayName } from "../rtc/name";
 import { DEFAULT_NOISE_MODE, normalizeNoiseMode, type NoiseMode } from "../rtc/noise";
 import { DEFAULT_PTT_SHORTCUT } from "../rtc/ptt-shortcut";
 
@@ -9,6 +10,7 @@ export type SettingsValues = {
   pttShortcut: string;
   lastCode: string;
   noiseMode: NoiseMode;
+  displayName: string;
 };
 
 const DEFAULTS: SettingsValues = {
@@ -17,6 +19,7 @@ const DEFAULTS: SettingsValues = {
   pttShortcut: DEFAULT_PTT_SHORTCUT,
   lastCode: "",
   noiseMode: DEFAULT_NOISE_MODE,
+  displayName: "",
 };
 
 const LOCAL_KEY = "zhako-settings-v1";
@@ -49,6 +52,7 @@ class SettingsStore {
       ...DEFAULTS,
       ...(saved ?? {}),
       noiseMode: normalizeNoiseMode(saved?.noiseMode),
+      displayName: normalizeDisplayName(saved?.displayName),
     };
   }
 
@@ -85,12 +89,14 @@ class SettingsStore {
 
   async update(patch: Partial<SettingsValues>): Promise<void> {
     const next = { ...this.values, ...patch };
+    next.displayName = normalizeDisplayName(next.displayName);
     if (
       next.inputId === this.values.inputId &&
       next.outputId === this.values.outputId &&
       next.pttShortcut === this.values.pttShortcut &&
       next.lastCode === this.values.lastCode &&
-      next.noiseMode === this.values.noiseMode
+      next.noiseMode === this.values.noiseMode &&
+      next.displayName === this.values.displayName
     ) {
       return;
     }

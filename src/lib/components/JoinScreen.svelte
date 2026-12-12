@@ -4,11 +4,13 @@
   import { session } from "../stores/session.svelte";
   import { formatRoomCode, isValidRoomCode, normalizeRoomCode } from "../room-code";
   import { ru } from "../i18n/ru";
+  import NameInput from "./NameInput.svelte";
 
   let { onjoin, oncreate }: { onjoin: (code: string) => void; oncreate: () => void } = $props();
 
   let code = $state(session.roomCode);
   let inputEl = $state<HTMLInputElement>();
+  let nameInput = $state<NameInput>();
   let formatted = $derived(formatRoomCode(code));
   let valid = $derived(isValidRoomCode(code));
   let joining = $derived(session.state === "joining");
@@ -40,7 +42,14 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (valid && !joining) onjoin(code);
+    if (!valid || joining) return;
+    nameInput?.flush();
+    onjoin(code);
+  }
+
+  function create() {
+    nameInput?.flush();
+    oncreate();
   }
 </script>
 
@@ -58,6 +67,8 @@
     </p>
 
     <form class="mt-8 space-y-3" onsubmit={submit} aria-busy={joining}>
+      <NameInput bind:this={nameInput} id="display-name" disabled={joining} />
+
       <div>
         <label
           for="room-code"
@@ -102,7 +113,7 @@
       <button
         type="button"
         disabled={joining}
-        onclick={oncreate}
+        onclick={create}
         class="h-10 w-full rounded-z-md px-3.5 text-[14px] font-medium leading-[1.2] text-z-ink-subtle transition-colors duration-[120ms] hover:bg-z-surface-2 hover:text-z-ink disabled:opacity-40"
       >
         {ru.join.create}
