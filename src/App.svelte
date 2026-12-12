@@ -5,6 +5,7 @@
   import RoomScreen from "./lib/components/RoomScreen.svelte";
   import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from "./lib/room-code";
   import { audio } from "./lib/stores/audio.svelte";
+  import { chat } from "./lib/stores/chat.svelte";
   import { settings } from "./lib/stores/settings.svelte";
   import { selfPeer, session } from "./lib/stores/session.svelte";
   import { activeRoom } from "./lib/rtc/connection";
@@ -160,6 +161,10 @@
       onPresence: (userId, presence) => {
         applyPresence(userId, presence);
       },
+      onChat: (userId, wire) => {
+        session.ensurePeer(userId);
+        chat.receive(wire, userId, session.userId);
+      },
       onError: (roomError) => {
         const message = roomErrorMessage(roomError);
         if (roomError.code === "room-full") {
@@ -251,6 +256,7 @@
     joinToken += 1;
     stopPresenceTimer();
     stopDiscoveryTimer();
+    chat.reset();
     session.fail(message);
     const room = activeRoom.current;
     activeRoom.current = null;
@@ -263,6 +269,7 @@
     const code = normalizeRoomCode(input);
     if (!isValidRoomCode(code)) return;
     if (!session.join(code)) return;
+    chat.reset();
 
     const token = ++joinToken;
     try {
@@ -343,6 +350,7 @@
     stopDiscoveryTimer();
     const room = activeRoom.current;
     activeRoom.current = null;
+    chat.reset();
     remoteAudio.stopAll();
     audio.stop();
     session.leave();
@@ -356,6 +364,7 @@
     window.removeEventListener("visibilitychange", handleVisibility);
     const room = activeRoom.current;
     activeRoom.current = null;
+    chat.reset();
     remoteAudio.stopAll();
     audio.stop();
     void room?.leave().catch(() => {});

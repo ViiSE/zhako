@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { Activity, Copy, Link2 } from "@lucide/svelte";
+  import { Activity, Copy, Link2, MessageCircle } from "@lucide/svelte";
   import { formatRoomCode } from "../room-code";
   import { roomIdForCode } from "../rtc/code";
   import { inviteUrl } from "../rtc/invite";
@@ -8,12 +8,14 @@
   import { rosterSeal, sasEmoji, shortUserId } from "../rtc/sas";
   import { session } from "../stores/session.svelte";
   import { audio } from "../stores/audio.svelte";
+  import { chat } from "../stores/chat.svelte";
   import { settings } from "../stores/settings.svelte";
   import { activeRoom } from "../rtc/connection";
   import { MAX_USERS } from "../rtc/room";
   import { registerPttShortcut } from "../rtc/ptt-shortcut";
   import { EMPTY_STATS, startStatsSampler, type LinkStats } from "../rtc/stats";
   import { formatShortcut, ru } from "../i18n/ru";
+  import ChatPanel from "./ChatPanel.svelte";
   import ControlBar from "./ControlBar.svelte";
   import IconButton from "./IconButton.svelte";
   import PeerTile from "./PeerTile.svelte";
@@ -73,11 +75,15 @@
   );
 
   let gridClass = $derived(
-    count <= 1
+    chat.open && count <= 2
       ? "mx-auto w-full max-w-[420px] grid-cols-1"
-      : count <= 4
+      : chat.open
         ? "grid-cols-2"
-        : "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4",
+        : count <= 1
+          ? "mx-auto w-full max-w-[420px] grid-cols-1"
+          : count <= 4
+            ? "grid-cols-2"
+            : "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4",
   );
 
   onMount(() => {
@@ -208,6 +214,24 @@
     }
   }
 
+  function sendChat(text: string): boolean {
+    const wire = chat.send(text, session.userId);
+    if (!wire) return false;
+
+    const room = activeRoom.current;
+    if (!room) {
+      chat.remove(wire.id);
+      chat.failSend();
+      return false;
+    }
+
+    void room.sendChat(wire).catch(() => {
+      chat.remove(wire.id);
+      chat.failSend();
+    });
+    return true;
+  }
+
   function toggleMic() {
     if (audio.state === "ready") {
       audio.toggleMute();
@@ -305,6 +329,27 @@
       <Activity size={15} />
     </IconButton>
 
+    <IconButton
+      label={chat.open
+        ? ru.chat.close
+        : chat.unread > 0
+          ? `${ru.chat.open}. ${ru.chat.unread(chat.unread)}`
+          : ru.chat.open}
+      size="sm"
+      active={chat.open}
+      onclick={() => chat.toggle()}
+    >
+      <MessageCircle size={15} />
+      {#if chat.unread > 0}
+        <span
+          class="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-z-ink px-1 text-[9px] font-semibold leading-none text-z-canvas"
+          aria-hidden="true"
+        >
+          {chat.unread > 9 ? "9+" : chat.unread}
+        </span>
+      {/if}
+    </IconButton>
+
     {#if reconnecting}
       <span class="flex items-center gap-1.5 text-[12px] text-z-warning" role="status">
         <span class="h-1.5 w-1.5 rounded-full bg-z-warning" aria-hidden="true"></span>
@@ -318,31 +363,37 @@
     {/if}
   </header>
 
-  <main class="min-h-0 flex-1 overflow-hidden px-4 pb-4 pt-4">
-    <h1 class="sr-only">{ru.room.roomHeading} {code}</h1>
+  <div class="relative flex min-h-0 flex-1">
+    <main class="min-w-0 flex-1 overflow-hidden px-4 pb-4 pt-4">
+      <h1 class="sr-only">{ru.room.roomHeading} {code}</h1>
 
-    {#if count === 0}
-      <div class="grid h-full place-items-center text-center">
-        <div>
-          <p class="text-[16px] font-semibold leading-[1.4] text-z-ink">{ru.room.emptyTitle}</p>
-          <p class="mt-1 text-[13px] text-z-ink-subtle">{ru.room.emptyBody}</p>
+      {#if count === 0}
+        <div class="grid h-full place-items-center text-center">
+          <div>
+            <p class="text-[16px] font-semibold leading-[1.4] text-z-ink">{ru.room.emptyTitle}</p>
+            <p class="mt-1 text-[13px] text-z-ink-subtle">{ru.room.emptyBody}</p>
+          </div>
         </div>
-      </div>
-    {:else}
-      <div class="mx-auto grid h-full min-h-0 max-w-[960px] auto-rows-fr gap-3 {gridClass}">
-        {#each sortedPeers as peer (peer.userId)}
-          {@const details = peerDetails.get(peer.userId)}
-          <PeerTile
-            {peer}
-            quality={stats.peers[peer.userId]?.quality ?? "unknown"}
-            sas={details?.sas ?? []}
-            shortId={details?.shortId ?? ""}
-            compact={sortedPeers.length > 6}
-          />
-        {/each}
-      </div>
+      {:else}
+        <div class="mx-auto grid h-full min-h-0 max-w-[960px] auto-rows-fr gap-3 {gridClass}">
+          {#each sortedPeers as peer (peer.userId)}
+            {@const details = peerDetails.get(peer.userId)}
+            <PeerTile
+              {peer}
+              quality={stats.peers[peer.userId]?.quality ?? "unknown"}
+              sas={details?.sas ?? []}
+              shortId={details?.shortId ?? ""}
+              compact={sortedPeers.length > 6}
+            />
+          {/each}
+        </div>
+      {/if}
+    </main>
+
+    {#if chat.open}
+      <ChatPanel onsend={sendChat} />
     {/if}
-  </main>
+  </div>
 
   <ControlBar
     muted={audio.muted}
@@ -356,6 +407,9 @@
 
   <p class="sr-only" aria-live="polite">{announcement}</p>
   <p class="sr-only" aria-live="polite">{ru.room.participants(count, MAX_USERS)}</p>
+  <p class="sr-only" aria-live="polite">
+    {chat.unread > 0 && !chat.open ? ru.chat.unread(chat.unread) : ""}
+  </p>
 
   <SettingsDialog
     open={settingsOpen}

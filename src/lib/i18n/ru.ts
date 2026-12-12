@@ -7,7 +7,7 @@ export const ru = {
   app: {
     name: "zhako",
     tagline: "P2P · соединение напрямую",
-    version: "zhako 0.1.0",
+    version: "zhako 0.2.0",
   },
   join: {
     title: "Войти в комнату",
@@ -53,6 +53,22 @@ export const ru = {
     connectionLost: "Соединение потеряно. Пробуем восстановить…",
     connectionRestored: "Соединение восстановлено",
     fullRoom: "Комната заполнена — максимум 8 участников.",
+  },
+  chat: {
+    title: "Чат",
+    subtitle: "Только текущая сессия",
+    open: "Открыть чат",
+    close: "Закрыть чат",
+    placeholder: "Сообщение…",
+    send: "Отправить",
+    emptyTitle: "Пока нет сообщений",
+    emptyBody: "Напишите первым. Сообщения видят только участники этой комнаты.",
+    messageFrom: (name: string) => `Сообщение от ${name}`,
+    rateLimited: "Слишком часто. Подождите пару секунд.",
+    sendFailed: "Не удалось отправить сообщение.",
+    hint: "Enter — отправить, Shift+Enter — новая строка",
+    newMessages: "Новые сообщения",
+    unread: (count: number) => `Непрочитанных сообщений: ${count}`,
   },
   peer: {
     you: "Вы",

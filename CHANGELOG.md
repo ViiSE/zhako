@@ -2,6 +2,13 @@
 
 All notable changes to zhako are documented here.
 
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- Ephemeral peer-to-peer text chat for the current room session, with unread badges and a rate limit. No history is stored or sent to late joiners.
+- Chat panel with participant avatars, timestamps, Enter/Shift+Enter, unread counter and safe plain-text rendering.
+
 ## [0.1.2] - 2026-12-13
 
 ### Changed

@@ -1,5 +1,13 @@
-import { joinRoom, type PeerInfo, type Room, type RoomError, type UserState } from "trystero";
+import {
+  joinRoom,
+  type MessageAction,
+  type PeerInfo,
+  type Room,
+  type RoomError,
+  type UserState,
+} from "trystero";
 import { ru } from "../i18n/ru";
+import type { ChatWire } from "./chat";
 import { normalizeRoomCode, roomIdForCode } from "./code";
 import { presenceFrom, type RoomPresence } from "./presence";
 
@@ -38,6 +46,7 @@ export type RoomHandlers = {
   onUserLeave: (userId: string) => void;
   onStream: (userId: string, stream: MediaStream) => void;
   onPresence: (userId: string, presence: RoomPresence) => void;
+  onChat: (userId: string, wire: ChatWire) => void;
   onError: (error: RoomError) => void;
 };
 
@@ -53,6 +62,7 @@ export class ZhakoRoom {
     private readonly room: Room,
     private readonly unsubs: Array<() => void>,
     private readonly presenceState: UserState<RoomPresence>,
+    private readonly chatAction: MessageAction<ChatWire>,
     readonly selfId: string,
     private readonly media: { current: MediaStream },
     presence: RoomPresence,
@@ -96,6 +106,7 @@ export class ZhakoRoom {
     const self = await room.getSelf();
     const initialPresence = presenceFrom({ muted: initialMuted, name: initialName });
     const presenceState = room.makeUserState<RoomPresence>("zhako-presence", initialPresence);
+    const chatAction = room.makeAction<ChatWire>("zhako-chat");
     const media = { current: stream };
 
     const unsubs: Array<() => void> = [
@@ -125,6 +136,9 @@ export class ZhakoRoom {
         },
         { replay: true },
       ),
+      chatAction.onMessage((wire, { userId }) => {
+        if (userId !== self.userId) handlers.onChat(userId, wire);
+      }),
       room.onError((error) => handlers.onError(error)),
       presenceState.onChange(
         (value, context) => {
@@ -139,7 +153,15 @@ export class ZhakoRoom {
     // Trystero keeps this stream for current and future peers.
     await room.addStream(stream);
 
-    return new ZhakoRoom(room, unsubs, presenceState, self.userId, media, initialPresence);
+    return new ZhakoRoom(
+      room,
+      unsubs,
+      presenceState,
+      chatAction,
+      self.userId,
+      media,
+      initialPresence,
+    );
   }
 
   private updatePresence(patch: Partial<RoomPresence>): Promise<void> {
@@ -160,6 +182,11 @@ export class ZhakoRoom {
 
   async setName(name: string): Promise<void> {
     await this.updatePresence({ name });
+  }
+
+  /** Sends an ephemeral chat message to every connected peer. */
+  async sendChat(wire: ChatWire): Promise<void> {
+    await this.chatAction.send(wire);
   }
 
   /**
