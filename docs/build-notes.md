@@ -1,6 +1,6 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-12. Этап: **MVP 0.1.0; NS-3 (RNNoise enhanced) собран, M2 — тест на двух машинах**.
+Обновлено: 2026-12-13. Этап: **MVP 0.1.2; NS-3 (RNNoise enhanced), ники/аватарки; исправлено зависание discovery при 1/8**.
 
 ## Окружение
 
@@ -133,6 +133,16 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - **CI formatting:** причина — CRLF на windows-latest при Prettier `endOfLine:lf`. Добавлены `.gitattributes` (`* text=auto eol=lf`), `.editorconfig`, `endOfLine:"lf"` в Prettier; `git add --renormalize .` выполнен.
 - **Таймаут и ICE watchdog:** `join()` гоняет `ZhakoRoom.connect` через `Promise.race` с 20-секундным таймаутом; поздний room закрывается, ошибка `joinTimeout` показывается на JoinScreen, код сохраняется для повторного входа. Presence-таймер каждые 2 с смотрит `connectionState`: `failed/closed` → «нет связи», `connected` → восстановление; `disconnected` не трогаем. Проверка с мёртвым WebSocket: Trystero всё равно создаёт room и показывает 1/8, поэтому этот сценарий остаётся на диагностику, а не таймаут.
 - **Размер M2:** exe 5 314 048 байт (SHA256 `05D428C5…693692`); JS 291.67 kB (gzip 103.02), CSS 26.76 kB (gzip 8.22).
+
+### M2-05 (13.12.2026) — signaling refresh при 1/8
+
+- **Симптом:** Windows ↔ Windows через разные сети, одинаковый `roomId`, у обоих `peers: []` и 1/8; все 4 pinned-релея OPEN. LAN работал, Mac ↔ Windows работал.
+- **Воспроизведение локально:** две Chrome-сессии, pinned-релеи. Первый клиент ждал в комнате один ~30 с, второй входил позже и видел 2/8, а первый оставался 1/8. Reload первого сразу находил второго. То есть signaling-подписка первого «протухала», хотя WebSocket показывал OPEN.
+- **Причина:** Nostr WebSocket периодически закрывается с кодом 1006 (без `CLOSED`-сообщения от релея); Trystero переподключается, но клиент, который уже в комнате, может не получать новые announcements, пока не переподпишется. `roomId` и пароль при этом совпадают.
+- **Исправление:** `App.svelte` получил discovery-watchdog. Если клиент `connected`, remote-пиров нет, окно видимо и прошло 15/30/60 с (backoff), он вызывает `refreshSignaling()`: закрывает текущие sockets из `getRelaySockets()`, Trystero переподключается и повторно подписывается/проигрывает announcements. Медиа-соединения и состав комнаты не трогаются, `selfId` сохраняется. При возврате окна (`visibilitychange`) watchdog срабатывает сразу. Пока есть remote-пиры, refresh не выполняется.
+- **Дополнительно:** `ZhakoRoom.connect` нормализует код внутри себя и использует один и тот же `normalizedCode` для `password` и `roomIdForCode` (защита от форматированного/разного регистра кода). Пул pinned-релеев расширен до 8 рабочих: `nos.lol`, `relay.snort.social`, `nostr.data.haus`, `relay.mostro.network`, `relay.primal.net`, `relay.nostr.net`, `nostr.overmind.lol`, `relay.ditto.pub`; `redundancy: 6`.
+- **Проверка:** локальный сценарий «первый ждёт 22 с → второй входит» теперь даёт 2/8 у обоих в течение ~10 с; refresh виден в консоли. `npm run check` 0/0, 67 тестов, Prettier/cargo fmt clean.
+- **Размер:** сборка 0.1.2, exe 5 552 640 байт (SHA256 `56E19DC0…B78E6457`); JS 302.79 kB (gzip 106.08), CSS 28.26 kB (gzip 8.48).
 
 ### NS-0.1 (11.12.2026)
 

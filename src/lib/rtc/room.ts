@@ -1,6 +1,6 @@
 import { joinRoom, type PeerInfo, type Room, type RoomError, type UserState } from "trystero";
 import { ru } from "../i18n/ru";
-import { roomIdForCode } from "./code";
+import { normalizeRoomCode, roomIdForCode } from "./code";
 import { presenceFrom, type RoomPresence } from "./presence";
 
 export type { RoomPresence } from "./presence";
@@ -67,10 +67,14 @@ export class ZhakoRoom {
     initialName: string,
     handlers: RoomHandlers,
   ): Promise<ZhakoRoom> {
+    // Normalize here as a last line of defense: the room id and the
+    // signaling password must be derived from the same string on every peer,
+    // even if a caller passes a formatted or differently-cased code.
+    const normalizedCode = normalizeRoomCode(code);
     const room = joinRoom(
       {
         appId: APP_ID,
-        password: code,
+        password: normalizedCode,
         maxUsers: MAX_USERS,
         relayConfig: {
           urls: [
@@ -78,11 +82,15 @@ export class ZhakoRoom {
             "wss://relay.snort.social",
             "wss://nostr.data.haus",
             "wss://relay.mostro.network",
+            "wss://relay.primal.net",
+            "wss://relay.nostr.net",
+            "wss://nostr.overmind.lol",
+            "wss://relay.ditto.pub",
           ],
-          redundancy: 4,
+          redundancy: 6,
         },
       },
-      roomIdForCode(code),
+      roomIdForCode(normalizedCode),
     );
 
     const self = await room.getSelf();

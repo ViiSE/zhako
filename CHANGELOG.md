@@ -2,7 +2,18 @@
 
 All notable changes to zhako are documented here.
 
-## [0.1.1] — 2026-12-13
+## [0.1.2] - 2026-12-13
+
+### Changed
+
+- Nostr relay pool expanded to eight working relays with redundancy six.
+
+### Fixed
+
+- Stale signaling subscriptions are refreshed when a client is alone, so late joiners become visible again.
+- Room codes are normalized once and used for both the signaling password and room id.
+
+## [0.1.1] - 2026-12-13
 
 ### Added
 

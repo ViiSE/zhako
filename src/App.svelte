@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import { getRelaySockets } from "trystero";
   import JoinScreen from "./lib/components/JoinScreen.svelte";
   import RoomScreen from "./lib/components/RoomScreen.svelte";
   import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from "./lib/room-code";
@@ -8,7 +9,12 @@
   import { selfPeer, session } from "./lib/stores/session.svelte";
   import { activeRoom } from "./lib/rtc/connection";
   import { remoteAudio } from "./lib/rtc/remote-audio";
-  import { ZhakoRoom, roomErrorMessage, type RoomPresence } from "./lib/rtc/room";
+  import {
+    ZhakoRoom,
+    roomErrorMessage,
+    type RoomHandlers,
+    type RoomPresence,
+  } from "./lib/rtc/room";
   import { normalizeDisplayName, peerNameFor } from "./lib/rtc/name";
   import { listenForJoinLinks } from "./lib/deeplink";
   import { ru } from "./lib/i18n/ru";
@@ -17,6 +23,9 @@
 
   let joinToken = 0;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
+  let discoveryTimer: ReturnType<typeof setInterval> | undefined;
+  let lastPeerSeenAt = Date.now();
+  let rejoinAttempts = 0;
   let unlistenLinks: (() => void) | null = null;
   let settingsRestored = $state(false);
   let settingsReady: Promise<void> = Promise.resolve();
@@ -24,6 +33,74 @@
   function stopPresenceTimer(): void {
     if (presenceTimer) clearInterval(presenceTimer);
     presenceTimer = undefined;
+  }
+
+  function stopDiscoveryTimer(): void {
+    if (discoveryTimer) clearInterval(discoveryTimer);
+    discoveryTimer = undefined;
+  }
+
+  function remotePeerCount(): number {
+    return session.peers.reduce((count, peer) => count + (peer.isSelf ? 0 : 1), 0);
+  }
+
+  function notePeerSeen(): void {
+    lastPeerSeenAt = Date.now();
+    rejoinAttempts = 0;
+  }
+
+  /**
+   * Some Nostr relays occasionally drop an otherwise healthy signaling
+   * WebSocket. Once that happens the client keeps its room id but no longer
+   * receives new announcements, so a later joiner stays invisible. Re-entering
+   * an empty room is cheap and pulls the relay history again, which restores
+   * discovery. Never do this while a remote peer is present.
+   */
+  function startDiscoveryTimer(): void {
+    stopDiscoveryTimer();
+    lastPeerSeenAt = Date.now();
+    discoveryTimer = setInterval(() => {
+      if (session.state !== "connected") return;
+      if (remotePeerCount() > 0) {
+        notePeerSeen();
+        return;
+      }
+      if (document.visibilityState !== "visible" || !navigator.onLine) return;
+      const delay = Math.min(15_000 * 2 ** Math.min(rejoinAttempts, 2), 60_000);
+      if (Date.now() - lastPeerSeenAt < delay) return;
+      rejoinAttempts += 1;
+      refreshSignaling();
+    }, 5_000);
+  }
+
+  /**
+   * Force Trystero to reconnect and re-subscribe without leaving the room.
+   * Closing a signaling socket makes its relay client reconnect and replay the
+   * room announcements, so a client whose subscription silently went stale can
+   * discover peers that joined later. Media/peer connections are untouched.
+   */
+  function refreshSignaling(): void {
+    let closed = 0;
+    for (const socket of Object.values(getRelaySockets())) {
+      if (socket.readyState === 0 || socket.readyState === 1) {
+        try {
+          socket.close();
+          closed += 1;
+        } catch {
+          // The socket may have been closed by the relay in the meantime.
+        }
+      }
+    }
+    console.info(`[zhako] refreshing ${closed} signaling socket(s)`);
+    lastPeerSeenAt = Date.now();
+  }
+
+  function handleVisibility(): void {
+    if (document.visibilityState !== "visible") return;
+    if (session.state === "connected" && remotePeerCount() === 0) {
+      // Make the next discovery tick run immediately after returning to the app.
+      lastPeerSeenAt = 0;
+    }
   }
 
   /** Reconcile the roster against live peers; covers missed leave events. */
@@ -63,6 +140,41 @@
     session.updatePeer(userId, { name, initials, muted: presence.muted });
   }
 
+  function makeRoomHandlers(): RoomHandlers {
+    return {
+      onUserJoin: (userId, presence) => {
+        notePeerSeen();
+        applyPresence(userId, presence);
+      },
+      onUserLeave: (userId) => {
+        remoteAudio.detach(userId);
+        session.removePeer(userId);
+        if (remotePeerCount() === 0) lastPeerSeenAt = Date.now();
+      },
+      onStream: (userId, remoteStream) => {
+        session.ensurePeer(userId);
+        remoteAudio.attach(userId, remoteStream, (speaking, level) => {
+          session.updatePeer(userId, { speaking, level });
+        });
+      },
+      onPresence: (userId, presence) => {
+        applyPresence(userId, presence);
+      },
+      onError: (roomError) => {
+        const message = roomErrorMessage(roomError);
+        if (roomError.code === "room-full") {
+          handleRoomFull(message);
+          return;
+        }
+        if (session.state === "joining") {
+          session.fail(message);
+        } else {
+          console.warn("[zhako]", roomError.code, message);
+        }
+      },
+    };
+  }
+
   function handleOffline(): void {
     if (session.state === "connected") session.setReconnecting();
   }
@@ -72,6 +184,7 @@
     const room = activeRoom.current;
     void room?.resync();
     session.reconnected();
+    if (remotePeerCount() === 0) lastPeerSeenAt = 0;
   }
 
   onMount(() => {
@@ -111,10 +224,12 @@
 
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       disposed = true;
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleVisibility);
       unlistenLinks?.();
       unlistenLinks = null;
     };
@@ -135,6 +250,7 @@
   function handleRoomFull(message: string): void {
     joinToken += 1;
     stopPresenceTimer();
+    stopDiscoveryTimer();
     session.fail(message);
     const room = activeRoom.current;
     activeRoom.current = null;
@@ -163,36 +279,13 @@
       const stream = audio.stream;
       if (!stream) throw new Error(audio.error ?? ru.errors.micUnknown);
 
-      const connectPromise = ZhakoRoom.connect(code, stream, audio.muted, displayName, {
-        onUserJoin: (userId, presence) => {
-          applyPresence(userId, presence);
-        },
-        onUserLeave: (userId) => {
-          remoteAudio.detach(userId);
-          session.removePeer(userId);
-        },
-        onStream: (userId, remoteStream) => {
-          session.ensurePeer(userId);
-          remoteAudio.attach(userId, remoteStream, (speaking, level) => {
-            session.updatePeer(userId, { speaking, level });
-          });
-        },
-        onPresence: (userId, presence) => {
-          applyPresence(userId, presence);
-        },
-        onError: (roomError) => {
-          const message = roomErrorMessage(roomError);
-          if (roomError.code === "room-full") {
-            handleRoomFull(message);
-            return;
-          }
-          if (session.state === "joining") {
-            session.fail(message);
-          } else {
-            console.warn("[zhako]", roomError.code, message);
-          }
-        },
-      });
+      const connectPromise = ZhakoRoom.connect(
+        code,
+        stream,
+        audio.muted,
+        displayName,
+        makeRoomHandlers(),
+      );
 
       let timedOut = false;
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -225,10 +318,12 @@
       session.enter(room.selfId);
       session.addPeer(selfPeer(room.selfId, displayName));
       startPresenceTimer();
+      startDiscoveryTimer();
       void settings.update({ lastCode: code });
     } catch (error) {
       if (token !== joinToken) return;
       stopPresenceTimer();
+      stopDiscoveryTimer();
       audio.stop();
       session.fail(
         error instanceof Error && error.message === "join-timeout"
@@ -245,6 +340,7 @@
   async function leave() {
     joinToken += 1;
     stopPresenceTimer();
+    stopDiscoveryTimer();
     const room = activeRoom.current;
     activeRoom.current = null;
     remoteAudio.stopAll();
@@ -256,6 +352,8 @@
   onDestroy(() => {
     joinToken += 1;
     stopPresenceTimer();
+    stopDiscoveryTimer();
+    window.removeEventListener("visibilitychange", handleVisibility);
     const room = activeRoom.current;
     activeRoom.current = null;
     remoteAudio.stopAll();
