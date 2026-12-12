@@ -46,6 +46,17 @@ describe("stats sampler", () => {
           jitter: 0.002,
         },
       ],
+      [
+        "video",
+        {
+          type: "inbound-rtp",
+          kind: "video",
+          bytesReceived: 50000,
+          framesPerSecond: 15,
+          frameWidth: 1920,
+          frameHeight: 1080,
+        },
+      ],
     ]);
     const connection = { getStats: async () => report };
     const peers = {
@@ -64,6 +75,9 @@ describe("stats sampler", () => {
     const latest = updates[0];
     expect(latest?.peers["user-1"]?.rttMs).toBeCloseTo(20);
     expect(latest?.peers["user-1"]?.quality).toBe("good");
+    expect(latest?.peers["user-1"]?.videoWidth).toBe(1920);
+    expect(latest?.peers["user-1"]?.videoHeight).toBe(1080);
+    expect(latest?.peers["user-1"]?.videoFps).toBe(15);
     expect(latest?.peers["peer-connection-id"]).toBeUndefined();
   });
 });

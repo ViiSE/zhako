@@ -9,6 +9,10 @@ export type PeerStats = {
   lossPct: number | null;
   jitterMs: number | null;
   bitrateKbps: number | null;
+  videoBitrateKbps: number | null;
+  videoFps: number | null;
+  videoWidth: number | null;
+  videoHeight: number | null;
   quality: LinkQuality;
 };
 
@@ -73,7 +77,7 @@ function worstQuality(peers: PeerStats[]): LinkQuality {
   return worst;
 }
 
-type Previous = { bytes: number; at: number };
+type Previous = { bytes: number; videoBytes: number; at: number };
 
 /**
  * Samples RTCPeerConnection stats every two seconds. Produces per-peer
@@ -111,6 +115,10 @@ export function startStatsSampler(
           let jitterSum = 0;
           let jitterCount = 0;
           let bytes = 0;
+          let videoBytes = 0;
+          let videoFps: number | null = null;
+          let videoWidth: number | null = null;
+          let videoHeight: number | null = null;
 
           report.forEach((raw) => {
             const stat = raw as unknown as Record<string, unknown>;
@@ -131,6 +139,12 @@ export function startStatsSampler(
                 jitterCount += 1;
               }
             }
+            if (stat.type === "inbound-rtp" && stat.kind === "video") {
+              if (typeof stat.bytesReceived === "number") videoBytes += stat.bytesReceived;
+              if (typeof stat.framesPerSecond === "number") videoFps = stat.framesPerSecond;
+              if (typeof stat.frameWidth === "number") videoWidth = stat.frameWidth;
+              if (typeof stat.frameHeight === "number") videoHeight = stat.frameHeight;
+            }
           });
 
           const total = lost + received;
@@ -140,12 +154,17 @@ export function startStatsSampler(
           const jitterMs = jitterCount > 0 ? (jitterSum / jitterCount) * 1000 : null;
 
           let bitrateKbps: number | null = null;
-          if (bytes > 0) {
-            const prev = previous.get(userId);
-            if (prev && sampledAt > prev.at) {
-              bitrateKbps = ((bytes - prev.bytes) * 8) / ((sampledAt - prev.at) / 1000) / 1000;
+          let videoBitrateKbps: number | null = null;
+          const prev = previous.get(userId);
+          if (prev && sampledAt > prev.at) {
+            const seconds = (sampledAt - prev.at) / 1000;
+            if (bytes > 0) bitrateKbps = ((bytes - prev.bytes) * 8) / seconds / 1000;
+            if (videoBytes > 0) {
+              videoBitrateKbps = ((videoBytes - prev.videoBytes) * 8) / seconds / 1000;
             }
-            previous.set(userId, { bytes, at: sampledAt });
+          }
+          if (bytes > 0 || videoBytes > 0) {
+            previous.set(userId, { bytes, videoBytes, at: sampledAt });
           }
 
           peers.push({
@@ -154,6 +173,10 @@ export function startStatsSampler(
             lossPct,
             jitterMs,
             bitrateKbps,
+            videoBitrateKbps,
+            videoFps,
+            videoWidth,
+            videoHeight,
             quality: qualityOf(rttMs, lossPct, jitterMs, received),
           });
         } catch {

@@ -237,6 +237,15 @@
                 <span class="ml-4 text-[11px] text-z-ink-tertiary">
                   {qualityLabel(row.link?.quality ?? "unknown")}
                 </span>
+                {#if row.link?.videoWidth !== null && row.link?.videoWidth !== undefined}
+                  <span class="ml-4 block text-[11px] text-z-ink-tertiary">
+                    {ru.stats.screen}: {row.link.videoWidth}×{row.link.videoHeight ?? "?"}
+                    {#if row.link.videoFps !== null}· {Math.round(row.link.videoFps)} fps{/if}
+                    {#if row.link.videoBitrateKbps !== null}
+                      · {kbps(row.link.videoBitrateKbps)}
+                    {/if}
+                  </span>
+                {/if}
               </td>
               <td class="py-2.5 text-right font-mono tabular-nums">{ms(row.link?.rttMs)}</td>
               <td class="py-2.5 text-right font-mono tabular-nums">{pct(row.link?.lossPct)}</td>

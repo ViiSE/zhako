@@ -2,6 +2,15 @@
 
 All notable changes to zhako are documented here.
 
+## [0.2.1] - 2026-12-13
+
+### Added
+
+- Screen sharing (video only): one presenter, separate metadata-tagged stream, 16:9 stage, participant strip, late-join replay and stop/leave cleanup.
+- Fullscreen stage with double-click, Escape and a dedicated exit control. Video keeps its aspect ratio without distortion.
+- Per-peer screen stats: resolution, frame rate and video bitrate.
+- System audio is intentionally not included yet; it is the next stage.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

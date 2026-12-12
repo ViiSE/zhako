@@ -9,6 +9,7 @@
   import { session } from "../stores/session.svelte";
   import { audio } from "../stores/audio.svelte";
   import { chat } from "../stores/chat.svelte";
+  import { screen } from "../stores/screen.svelte";
   import { settings } from "../stores/settings.svelte";
   import { activeRoom } from "../rtc/connection";
   import { MAX_USERS } from "../rtc/room";
@@ -18,7 +19,9 @@
   import ChatPanel from "./ChatPanel.svelte";
   import ControlBar from "./ControlBar.svelte";
   import IconButton from "./IconButton.svelte";
+  import PeerChip from "./PeerChip.svelte";
   import PeerTile from "./PeerTile.svelte";
+  import ScreenStage from "./ScreenStage.svelte";
   import SettingsDialog from "./SettingsDialog.svelte";
   import StatsDialog from "./StatsDialog.svelte";
   import Toast from "./Toast.svelte";
@@ -73,6 +76,13 @@
           ? "bg-z-danger"
           : "bg-z-ink-tertiary",
   );
+
+  let screenActive = $derived(screen.presenterId !== null);
+  let screenSelf = $derived(screen.isSelfPresenter);
+  let screenPresenter = $derived(
+    session.peers.find((peer) => peer.userId === screen.presenterId)?.name ?? "",
+  );
+  let screenStarting = $derived(screen.status === "starting");
 
   let gridClass = $derived(
     chat.open && count <= 2
@@ -195,6 +205,28 @@
   $effect(() => {
     if (audio.noiseWarning) toast = audio.noiseWarning;
   });
+
+  $effect(() => {
+    if (!screen.error) return;
+    toast = screen.error;
+    screen.clearError();
+  });
+
+  async function toggleScreenShare() {
+    if (screen.isSelfPresenter) {
+      await screen.stop();
+      toast = ru.screen.stopped;
+      return;
+    }
+    if (!screen.canStart) return;
+    const started = await screen.start();
+    if (started) toast = ru.screen.started;
+  }
+
+  async function stopScreenShare() {
+    await screen.stop();
+    toast = ru.screen.stopped;
+  }
 
   async function copyCode() {
     try {
@@ -367,7 +399,24 @@
     <main class="min-w-0 flex-1 overflow-hidden px-4 pb-4 pt-4">
       <h1 class="sr-only">{ru.room.roomHeading} {code}</h1>
 
-      {#if count === 0}
+      {#if screenActive}
+        <div class="mx-auto flex h-full min-h-0 w-full flex-col gap-3">
+          <ScreenStage
+            stream={screen.presenterStream}
+            presenterName={screenPresenter}
+            self={screenSelf}
+            onstop={stopScreenShare}
+          />
+          <div
+            class="flex h-14 shrink-0 gap-2 overflow-x-auto overflow-y-hidden"
+            aria-label={ru.screen.participants}
+          >
+            {#each sortedPeers as peer (peer.userId)}
+              <PeerChip {peer} active={peer.userId === screen.presenterId} />
+            {/each}
+          </div>
+        </div>
+      {:else if count === 0}
         <div class="grid h-full place-items-center text-center">
           <div>
             <p class="text-[16px] font-semibold leading-[1.4] text-z-ink">{ru.room.emptyTitle}</p>
@@ -398,9 +447,15 @@
   <ControlBar
     muted={audio.muted}
     {ptt}
+    screenActive={screen.presenterId !== null}
+    {screenSelf}
+    {screenPresenter}
+    {screenStarting}
     onmute={toggleMic}
     onpttstart={startPtt}
     onpttend={endPtt}
+    onscreenshare={toggleScreenShare}
+    onstopscreen={stopScreenShare}
     onsettings={() => (settingsOpen = true)}
     {onleave}
   />

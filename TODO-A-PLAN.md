@@ -1,6 +1,6 @@
 # TODO — План A (Tauri 2 + WebView + WebRTC mesh)
 
-> Статус: **MVP 0.2.0 готов; M2 пройден через разные сети**. LAN, iPhone hotspot, reconnect и восстановление настроек работают. 13.12.2026 добавлен discovery-watchdog: если signaling-подписка протухла и клиент остался 1/8, сокеты релеев перезапускаются, и комната снова находит участников. Открыты только M5-06/CI (ручные) и M6* (TURN).
+> Статус: **MVP 0.2.1 готов; M2 пройден через разные сети**. LAN, iPhone hotspot, reconnect и восстановление настроек работают. 13.12.2026 добавлен discovery-watchdog, ephemeral-чат, показ экрана без звука и fullscreen. Открыты только M5-06/CI (ручные) и M6* (TURN).
 > Основа: [`docs/path-a.md`](docs/path-a.md). Дизайн: [`DESIGN.md`](DESIGN.md).
 
 ## Как пользоваться
@@ -221,4 +221,4 @@ M3 формально зависит от M2, но реализован и пр�
 
 ## Текущая точка
 
-ENV, M0, M1, M3, M4, M5 и M2 закрыты. M2-03 пройден 11.12.2026: Windows + Mac через iPhone hotspot, 2/8, `srflx/srflx` UDP, RTT 60/69 ms, loss 0–0.32%. M2-04 реализован: join timeout 20 с, ICE failed/closed → «нет связи», повторный вход. 12.12.2026 добавлены ники и аватарки (X-05). 13.12.2026 добавлен discovery-watchdog (`refreshSignaling`) и нормализация кода внутри `ZhakoRoom.connect`; pinned-пул расширен до 8 релеев. M5-06 (чистая Win11 VM) и фактический запуск CI — ручные/после push. Следующая задача: **M6-01** (TURN) или тег `v0.2.0`.
+ENV, M0, M1, M3, M4, M5 и M2 закрыты. M2-03 пройден 11.12.2026: Windows + Mac через iPhone hotspot, 2/8, `srflx/srflx` UDP, RTT 60/69 ms, loss 0–0.32%. M2-04 реализован: join timeout 20 с, ICE failed/closed → «нет связи», повторный вход. 12.12.2026 добавлены ники и аватарки (X-05). 13.12.2026 добавлен discovery-watchdog (`refreshSignaling`) и нормализация кода внутри `ZhakoRoom.connect`; pinned-пул расширен до 8 релеев, добавлены ephemeral-чат, показ экрана без звука и fullscreen. M5-06 (чистая Win11 VM) и фактический запуск CI — ручные/после push. Следующая задача: **M6-01** (TURN), системный звук экрана или тег `v0.2.1`.

@@ -10,6 +10,13 @@ import { ru } from "../i18n/ru";
 import type { ChatWire } from "./chat";
 import { normalizeRoomCode, roomIdForCode } from "./code";
 import { presenceFrom, type RoomPresence } from "./presence";
+import {
+  applyScreenSenderParams,
+  isScreenMetadata,
+  screenMetadata,
+  type ScreenMetadata,
+  type ScreenState,
+} from "./screen";
 
 export type { RoomPresence } from "./presence";
 
@@ -45,6 +52,8 @@ export type RoomHandlers = {
   onUserJoin: (userId: string, presence: RoomPresence) => void;
   onUserLeave: (userId: string) => void;
   onStream: (userId: string, stream: MediaStream) => void;
+  onScreenStream: (userId: string, stream: MediaStream, metadata: ScreenMetadata) => void;
+  onScreenState: (userId: string, state: ScreenState) => void;
   onPresence: (userId: string, presence: RoomPresence) => void;
   onChat: (userId: string, wire: ChatWire) => void;
   onError: (error: RoomError) => void;
@@ -63,8 +72,10 @@ export class ZhakoRoom {
     private readonly unsubs: Array<() => void>,
     private readonly presenceState: UserState<RoomPresence>,
     private readonly chatAction: MessageAction<ChatWire>,
+    private readonly screenState: UserState<ScreenState>,
     readonly selfId: string,
     private readonly media: { current: MediaStream },
+    private readonly screenMedia: { current: MediaStream | null },
     presence: RoomPresence,
   ) {
     this.presence = presence;
@@ -107,7 +118,12 @@ export class ZhakoRoom {
     const initialPresence = presenceFrom({ muted: initialMuted, name: initialName });
     const presenceState = room.makeUserState<RoomPresence>("zhako-presence", initialPresence);
     const chatAction = room.makeAction<ChatWire>("zhako-chat");
+    const screenState = room.makeUserState<ScreenState>("zhako-screen", {
+      active: false,
+      hasAudio: false,
+    });
     const media = { current: stream };
+    const screenMedia: { current: MediaStream | null } = { current: null };
 
     const unsubs: Array<() => void> = [
       room.onUserJoin(
@@ -116,6 +132,15 @@ export class ZhakoRoom {
           // addStream only covers peers that exist at call time; send the
           // current stream explicitly to late joiners (and replayed peers).
           void room.addStream(media.current, { target: userId }).catch(() => {});
+          const activeScreen = screenMedia.current;
+          if (activeScreen) {
+            void room
+              .addStream(activeScreen, { target: userId, metadata: screenMetadata(false) })
+              .then(() =>
+                applyScreenSenderParams(room.getPeers(), activeScreen.getVideoTracks()[0] ?? null),
+              )
+              .catch(() => {});
+          }
           handlers.onUserJoin(userId, presenceFrom(presenceState.get(userId)));
         },
         { replay: true },
@@ -131,8 +156,13 @@ export class ZhakoRoom {
         if (!stillPresent) handlers.onUserLeave(userId);
       }),
       room.onPeerStream(
-        (remoteStream, { userId }) => {
-          if (userId !== self.userId) handlers.onStream(userId, remoteStream);
+        (remoteStream, { userId, metadata }) => {
+          if (userId === self.userId) return;
+          if (isScreenMetadata(metadata)) {
+            handlers.onScreenStream(userId, remoteStream, metadata);
+          } else {
+            handlers.onStream(userId, remoteStream);
+          }
         },
         { replay: true },
       ),
@@ -147,6 +177,16 @@ export class ZhakoRoom {
         },
         { replay: true },
       ),
+      screenState.onChange(
+        (value, context) => {
+          if (context.self) return;
+          handlers.onScreenState(context.userId, {
+            active: value?.active === true,
+            hasAudio: value?.hasAudio === true,
+          });
+        },
+        { replay: true },
+      ),
     ];
 
     await presenceState.set(initialPresence);
@@ -158,8 +198,10 @@ export class ZhakoRoom {
       unsubs,
       presenceState,
       chatAction,
+      screenState,
       self.userId,
       media,
+      screenMedia,
       initialPresence,
     );
   }
@@ -190,17 +232,50 @@ export class ZhakoRoom {
   }
 
   /**
-   * Re-announces the current stream and presence after the network returns.
-   * Existing tracks are harmless to re-offer; the catch keeps a closed peer
-   * from blocking the rest of the roster.
+   * Shares a screen stream as a separate media stream. Trystero keeps the
+   * metadata with the stream, so receivers can distinguish it from the mic.
+   */
+  async addScreenStream(stream: MediaStream): Promise<void> {
+    const previous = this.screenMedia.current;
+    if (previous && previous !== stream) this.room.removeStream(previous);
+
+    this.screenMedia.current = stream;
+    await this.room.addStream(stream, { metadata: screenMetadata(false) });
+    await this.screenState.set({ active: true, hasAudio: false });
+    await applyScreenSenderParams(this.room.getPeers(), stream.getVideoTracks()[0] ?? null);
+  }
+
+  /** Removes the screen stream and tells peers to drop the stage. */
+  async removeScreenStream(stream: MediaStream): Promise<void> {
+    if (this.screenMedia.current === stream) this.screenMedia.current = null;
+    this.room.removeStream(stream);
+    await this.screenState.set({ active: false, hasAudio: false });
+  }
+
+  /**
+   * Re-announces the current mic and screen streams after the network returns.
+   * Existing tracks are harmless to re-offer; a failure for one peer must not
+   * block the rest of the roster.
    */
   async resync(): Promise<void> {
-    const peers = Object.values(this.room.getPeers());
+    const peers = Object.values(this.room.getPeers()).filter((peer) => peer.userId !== this.selfId);
     await Promise.allSettled(
-      peers
-        .filter((peer) => peer.userId !== this.selfId)
-        .map((peer) => this.room.addStream(this.media.current, { target: peer.userId })),
+      peers.map((peer) => this.room.addStream(this.media.current, { target: peer.userId })),
     );
+
+    const activeScreen = this.screenMedia.current;
+    if (activeScreen) {
+      await Promise.allSettled(
+        peers.map((peer) =>
+          this.room.addStream(activeScreen, {
+            target: peer.userId,
+            metadata: screenMetadata(false),
+          }),
+        ),
+      );
+      await applyScreenSenderParams(this.room.getPeers(), activeScreen.getVideoTracks()[0] ?? null);
+    }
+
     await this.updatePresence({}).catch(() => {});
   }
 

@@ -1,6 +1,6 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-13. Этап: **MVP 0.2.0; NS-3 (RNNoise enhanced), ники/аватарки, ephemeral-чат; исправлено зависание discovery при 1/8**.
+Обновлено: 2026-12-13. Этап: **MVP 0.2.1; NS-3 (RNNoise enhanced), ники/аватарки, ephemeral-чат, показ экрана без звука и fullscreen; исправлено зависание discovery при 1/8**.
 
 ## Окружение
 
@@ -66,6 +66,17 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 | RNNoise worklet / wasm               | 64.47 / 152.65 / 157.23 kB (без изменений) |
 
 Новых зависимостей нет; чат использует уже входящий Trystero DataChannel. Бюджет ≤ 9 MB выполнен.
+
+### Размер сборки (экран без звука, 0.2.1, 13.12.2026)
+
+| Артефакт                             | Размер                               |
+| ------------------------------------ | ------------------------------------ |
+| `zhako.exe` (release, `--no-bundle`) | **5.56 MB** (5 559 808 байт; +3 584) |
+| JS-бандл                             | 328.96 kB (gzip 113.56 kB)           |
+| CSS-бандл                            | 31.06 kB (gzip 9.00 kB)              |
+| RNNoise worklet / wasm               | 64.47 / 152.65 / 157.23 kB (без изменений) |
+
+Новых зависимостей нет: screen share использует WebRTC video track и уже входящий Trystero. Бюджет ≤ 9 MB выполнен.
 
 ## Что проверено
 
@@ -163,6 +174,21 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - UI: кнопка `MessageCircle` + unread badge в top bar; панель 300px, на узком окне overlay; свои сообщения `primary/10`, чужие `surface-2`; имя/инициалы/цвет, время `HH:MM`, `pre-wrap`, без HTML; Enter/Shift+Enter; автоскролл только у нижней границы, иначе кнопка «Новые сообщения»; Esc и aria-live.
 - Проверки: два Chrome-пира в обе стороны; Tauri release ↔ Chrome; поздний третий участник видит пустой чат; выход/повторный вход очищает историю; `<b>bold</b>` рендерится текстом; 5 сообщений проходят, шестое блокируется; 84 теста / 13 файлов; check 0/0, Prettier/cargo fmt clean.
 - Размер: exe 5 556 224 байт, SHA256 `E32BBB923E2CF2EC26245F77BFF670F3352A82BD7CDD83585F5731EBE856B124` (0.2.0); JS 314.81 kB (gzip 109.80), CSS 30.24 kB (gzip 8.87).
+
+### Демонстрация экрана без звука (13.12.2026)
+
+- **Транспорт:** `getDisplayMedia({video:true,audio:false})` → отдельный `MediaStream`; `room.addStream(stream,{metadata:{kind:"screen",hasAudio:false}})`, `room.removeStream(stream)`; состояние ведущего — `makeUserState("zhako-screen",{active,hasAudio:false})`.
+- **Маршрутизация:** `onPeerStream` смотрит metadata; экран идёт в `ScreenStore`, микрофон — в `remoteAudio`. Экран не создаёт `<audio>` и не попадает в VAD/статистику голоса.
+- **Late join/resync:** на `onUserJoin` активный screen-поток досылается с metadata; `resync()` после сети повторяет mic + screen; `onScreenState` с `replay:true` поднимает сцену у поздних участников.
+- **UI:** сцена 16:9 на всю доступную ширину/высоту + полоса чипов 56px; свой preview muted, label «Вы показываете экран», кнопка «Остановить»; у остальных — `MonitorUp` disabled с именем ведущего. Один ведущий. Кнопка `Maximize2` и двойной клик по сцене включают native fullscreen (`100vw × 100vh`, `object-contain`, Esc/`Minimize2` — выход).
+- **Fullscreen QA:** Chrome 1920×1080 fake capture; native fullscreen занял viewport 2560×1440, видео осталось 16:9 с letterbox, label и кнопка выхода видимы; скриншот `.artifacts/screen-fullscreen.png`.
+- **Захват:** 1920×1080/15, `contentHint="detail"`, sender `maxBitrate 2 Mbps`, `maxFramerate 30`, `degradationPreference="maintain-resolution"`; `track.onended` останавливает показ.
+- **Ошибки:** NotAllowed/NotFound/NotReadable/Abort/Security/TypeError → русские сообщения; при ошибке добавления потока показ откатывается.
+- **Проверки Chrome:** два пира — экран 1920×1080 виден обоим; поздний третий участник получает поток через ~3 с; stop убирает сцену у всех; выход ведущего очищает сцену (аварийный kill — до обнаружения потери).
+- **Проверки Tauri WebView2 158 ↔ Chrome:** нативный capture с `--auto-select-desktop-capture-source=Entire screen` вернул 1920×1080; Chrome видит «Экран · Гость HO4S», Tauri — свой preview и кнопку stop. `getStats`: видео 1920×1080, аудио отдельно 32 kbps, экран в `remoteAudio` не попадает.
+- **Тесты:** `screen.test.ts` (metadata, ошибки, constraints), `screen-store.test.ts` (state machine, presenter, detach). Fullscreen проверен вручную через CDP `Input.dispatchMouseEvent` (синтетический `.click()` не даёт user activation). Всего 93 теста / 15 файлов; check 0/0, Prettier/cargo fmt clean.
+- **Ограничения:** только видео, один ведущий; 8 зрителей с видео не нагрузочно тестировались; системный звук — этап B, требует проверки audio track в WebView2.
+- **Размер 0.2.1:** exe **5 559 808 байт**, SHA256 `FDF87FD7C396667962A2A89C4DA8F2F3FC4427441019C46561110AAD5AFCD7BD`; JS 330.66 kB (gzip 113.96), CSS 31.22 kB (gzip 9.05). Новых зависимостей нет.
 
 ### NS-0.1 (11.12.2026)
 

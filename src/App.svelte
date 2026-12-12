@@ -6,6 +6,7 @@
   import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from "./lib/room-code";
   import { audio } from "./lib/stores/audio.svelte";
   import { chat } from "./lib/stores/chat.svelte";
+  import { screen } from "./lib/stores/screen.svelte";
   import { settings } from "./lib/stores/settings.svelte";
   import { selfPeer, session } from "./lib/stores/session.svelte";
   import { activeRoom } from "./lib/rtc/connection";
@@ -116,6 +117,7 @@
         const state = peer.connection?.connectionState;
         if (state === "failed" || state === "closed") {
           session.updatePeer(peer.userId, { lost: true });
+          screen.detachRemote(peer.userId);
         } else if (state === "connected") {
           session.updatePeer(peer.userId, { lost: false });
         }
@@ -123,6 +125,7 @@
       for (const peer of session.peers) {
         if (!peer.isSelf && !live.has(peer.userId)) {
           remoteAudio.detach(peer.userId);
+          screen.detachRemote(peer.userId);
           session.removePeer(peer.userId);
         }
       }
@@ -149,6 +152,7 @@
       },
       onUserLeave: (userId) => {
         remoteAudio.detach(userId);
+        screen.detachRemote(userId);
         session.removePeer(userId);
         if (remotePeerCount() === 0) lastPeerSeenAt = Date.now();
       },
@@ -157,6 +161,14 @@
         remoteAudio.attach(userId, remoteStream, (speaking, level) => {
           session.updatePeer(userId, { speaking, level });
         });
+      },
+      onScreenStream: (userId, remoteStream, metadata) => {
+        session.ensurePeer(userId);
+        screen.attachRemote(userId, remoteStream, metadata.hasAudio);
+      },
+      onScreenState: (userId, state) => {
+        session.ensurePeer(userId);
+        screen.setRemoteState(userId, state);
       },
       onPresence: (userId, presence) => {
         applyPresence(userId, presence);
@@ -257,6 +269,7 @@
     stopPresenceTimer();
     stopDiscoveryTimer();
     chat.reset();
+    screen.reset();
     session.fail(message);
     const room = activeRoom.current;
     activeRoom.current = null;
@@ -270,6 +283,7 @@
     if (!isValidRoomCode(code)) return;
     if (!session.join(code)) return;
     chat.reset();
+    screen.reset();
 
     const token = ++joinToken;
     try {
@@ -351,6 +365,7 @@
     const room = activeRoom.current;
     activeRoom.current = null;
     chat.reset();
+    screen.reset();
     remoteAudio.stopAll();
     audio.stop();
     session.leave();
@@ -365,6 +380,7 @@
     const room = activeRoom.current;
     activeRoom.current = null;
     chat.reset();
+    screen.reset();
     remoteAudio.stopAll();
     audio.stop();
     void room?.leave().catch(() => {});

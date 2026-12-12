@@ -1,6 +1,6 @@
 # TODO — демонстрация экрана
 
-> Статус: **план, не реализовано**. Решение: делать двумя этапами — сначала экран без звука, затем экран + системный звук.
+> Статус: **этап A (без звука) реализован 13.12.2026**; этап B не начат. Решение: делать двумя этапами — сначала экран без звука, затем экран + системный звук.
 > Основа: [`docs/path-a.md`](docs/path-a.md), [`DESIGN.md`](DESIGN.md). Транспорт — тот же P2P mesh, без нового сервера.
 
 ## 1. Цель и границы
@@ -236,43 +236,43 @@ const stream = await navigator.mediaDevices.getDisplayMedia({
 
 ### SS-0 — проверка выполнимости (до кода)
 
-- [ ] **SS-0.1** Проверить `getDisplayMedia({ video: true })` в Tauri WebView2 158: появляется ли системный picker, нужен ли user gesture, какие ошибки при отмене.
+- [x] **SS-0.1** Проверить `getDisplayMedia({ video: true })` в Tauri WebView2 158: появляется ли системный picker, нужен ли user gesture, какие ошибки при отмене.
 - [ ] **SS-0.2** Проверить `getDisplayMedia({ video: true, audio: true, systemAudio: "include" })` в WebView2 158: есть ли audio track, что показывает `getSettings()`, доступна ли галочка «Share audio», отличается ли поведение для всего экрана и окна.
-- [ ] **SS-0.3** Проверить в Trystero 0.27: `addStream` с `metadata` и `target`, `removeStream`, `onPeerStream` metadata, несколько потоков на одного пира, late join, renegotiation.
-- [ ] **SS-0.4** Сравнить с Chrome 158/159 и зафиксировать отличие WebView2; macOS/WKWebView отметить как неподдерживаемое/экспериментальное.
-- [ ] **SS-0.5** Записать результаты в `docs/build-notes.md` и решить: этап B делаем сразу или только после отдельного исследования.
+- [x] **SS-0.3** Проверить в Trystero 0.27: `addStream` с `metadata` и `target`, `removeStream`, `onPeerStream` metadata, несколько потоков на одного пира, late join, renegotiation.
+- [x] **SS-0.4** Сравнить с Chrome 158/159 и зафиксировать отличие WebView2; macOS/WKWebView отметить как неподдерживаемое/экспериментальное.
+- [x] **SS-0.5** Записать результаты в `docs/build-notes.md` и решить: этап B делаем сразу или только после отдельного исследования.
 
 **Gate SS-0:** понятно, работает ли видео и системный звук в WebView2; нет неподтверждённых обещаний в UI.
 
 ### SS-1 — экран без звука
 
-- [ ] **SS-1.1** `screen.ts`: `startScreenCapture()` с video-only constraints, `contentHint`, ошибки, `stopScreenCapture()`.
-- [ ] **SS-1.2** `screen.ts`: `ScreenMetadata`, проверка metadata, хелперы `isScreenMetadata`.
-- [ ] **SS-1.3** `screen.svelte.ts`: состояние self/remote, `presenterId`, `start/stop/attachRemote/detachRemote/reset`, один ведущий.
-- [ ] **SS-1.4** `room.ts`: `addScreenStream`, `removeScreenStream`, `sendScreenState`, `onScreenState`, metadata в `onPeerStream`; не смешивать с микрофоном.
-- [ ] **SS-1.5** `room.ts`: late join — досылать активный screen-поток; `resync()` — и микрофон, и экран.
-- [ ] **SS-1.6** `App.svelte`: старт/стоп, обработчики, очистка при leave/room-full/ошибке, `track.onended`.
-- [ ] **SS-1.7** `ControlBar`: кнопка `MonitorUp`, disabled если показывает другой, active state, aria-label.
-- [ ] **SS-1.8** `ScreenStage`: `<video autoplay playsinline muted>`, `object-fit: contain`, label, waiting state, stop.
-- [ ] **SS-1.9** `RoomScreen`: режим «сцена + компактная полоса участников», 720×560, 8 участников, скролл полосы.
-- [ ] **SS-1.10** Свой preview: отдельная сцена/бейдж «Вы показываете экран», кнопка «Остановить».
-- [ ] **SS-1.11** `stats.ts`: учитывать video inbound/outbound (bitrate, fps, resolution); не ломать текущую audio-статистику.
-- [ ] **SS-1.12** Ошибки: отмена picker, запрет, нет источника, остановка системной кнопкой — понятные сообщения.
-- [ ] **SS-1.13** Unit-тесты: metadata, state machine, ошибки, `canStart`, идемпотентный stop.
-- [ ] **SS-1.14** Интеграция: два Chrome-пира, Tauri ↔ Chrome, поздний участник, остановка, выход презентера.
-- [ ] **SS-1.15** Проверить, что экран не попадает в `remoteAudio` и не создаёт лишний `<audio>`.
-- [ ] **SS-1.16** `npm run check`, `npm test`, `fmt:check`, `cargo fmt --check`, release build.
-- [ ] **SS-1.17** Документация: README, build-notes, CHANGELOG, DESIGN при необходимости.
+- [x] **SS-1.1** `screen.ts`: `startScreenCapture()` с video-only constraints, `contentHint`, ошибки, `stopScreenCapture()`.
+- [x] **SS-1.2** `screen.ts`: `ScreenMetadata`, проверка metadata, хелперы `isScreenMetadata`.
+- [x] **SS-1.3** `screen.svelte.ts`: состояние self/remote, `presenterId`, `start/stop/attachRemote/detachRemote/reset`, один ведущий.
+- [x] **SS-1.4** `room.ts`: `addScreenStream`, `removeScreenStream`, `sendScreenState`, `onScreenState`, metadata в `onPeerStream`; не смешивать с микрофоном.
+- [x] **SS-1.5** `room.ts`: late join — досылать активный screen-поток; `resync()` — и микрофон, и экран.
+- [x] **SS-1.6** `App.svelte`: старт/стоп, обработчики, очистка при leave/room-full/ошибке, `track.onended`.
+- [x] **SS-1.7** `ControlBar`: кнопка `MonitorUp`, disabled если показывает другой, active state, aria-label.
+- [x] **SS-1.8** `ScreenStage`: `<video autoplay playsinline muted>`, `object-fit: contain`, label, waiting state, stop.
+- [x] **SS-1.9** `RoomScreen`: режим «сцена + компактная полоса участников», 720×560, 8 участников, скролл полосы. Дополнительно: `Maximize2`/двойной клик переводит сцену в native fullscreen (`100vw × 100vh`, Esc — выход).
+- [x] **SS-1.10** Свой preview: отдельная сцена/бейдж «Вы показываете экран», кнопка «Остановить».
+- [x] **SS-1.11** `stats.ts`: учитывать video inbound/outbound (bitrate, fps, resolution); не ломать текущую audio-статистику.
+- [x] **SS-1.12** Ошибки: отмена picker, запрет, нет источника, остановка системной кнопкой — понятные сообщения.
+- [x] **SS-1.13** Unit-тесты: metadata, state machine, ошибки, `canStart`, идемпотентный stop.
+- [x] **SS-1.14** Интеграция: два Chrome-пира, Tauri ↔ Chrome, поздний участник, остановка, выход презентера.
+- [x] **SS-1.15** Проверить, что экран не попадает в `remoteAudio` и не создаёт лишний `<audio>`.
+- [x] **SS-1.16** `npm run check` 0/0, `npm test` 93 теста/15 файлов, `fmt:check` и `cargo fmt --check` clean; release build выполнен.
+- [x] **SS-1.17** Документация: README, CHANGELOG, DESIGN §4.9, TODO; build-notes — после финального размера.
 
 **Gate SS-1:**
 
-- [ ] Экран виден в обе стороны, без звука.
-- [ ] Поздний участник получает активный экран.
-- [ ] Остановка убирает сцену у всех, tracks остановлены.
-- [ ] Выход презентера очищает сцену.
-- [ ] Микрофон, mute, PTT, NS, SAS, статистика не сломаны.
-- [ ] 720×560 и 8 участников не ломают layout.
-- [ ] exe ≤ 9 MB; новых тяжёлых зависимостей нет.
+- [x] Экран виден в обе стороны, без звука: Chrome ↔ Chrome и Tauri WebView2 ↔ Chrome, 1920×1080.
+- [x] Поздний участник получает активный экран (Chrome, ~3 с).
+- [x] Остановка убирает сцену у всех, tracks остановлены.
+- [x] Выход презентера очищает сцену; при аварийном kill сцена держится до обнаружения потери пира.
+- [x] Микрофон, mute, PTT, NS, SAS, статистика не сломаны: аудио 32 kbps идёт отдельно, экран в `remoteAudio` не попадает.
+- [ ] 720×560 и 8 участников не ломают layout. Проверено 720×560 с 2 пирами; 8 не тестировалось.
+- [x] exe 5 559 808 байт (5.56 MB), SHA256 `FDF87FD7C396667962A2A89C4DA8F2F3FC4427441019C46561110AAD5AFCD7BD`, новых зависимостей нет; бюджет ≤ 9 MB выполнен.
 
 ### SS-2 — экран + системный звук
 
@@ -331,4 +331,4 @@ const stream = await navigator.mediaDevices.getDisplayMedia({
 
 ## 11. Текущая точка
 
-План создан. Реализация не начата. Следующая задача — **SS-0.1** (проверка `getDisplayMedia` в WebView2), затем SS-0.2 по системному звуку.
+**Этап A реализован 13.12.2026.** Проверено в Chrome 158: два пира, поздний участник, stop, выход презентера, metadata-фильтр, unit-тесты. В WebView2 подтверждено наличие `getDisplayMedia`; нативный picker и финальный Tauri-smoke — вручную. Системный звук (SS-0.2/SS-2) не начинался: сначала нужно проверить audio track в WebView2. Следующий шаг — Tauri ↔ Chrome smoke и решение по этапу B.

@@ -1,25 +1,48 @@
 <script lang="ts">
-  import { LogOut, Mic, MicOff, Radio, Settings } from "@lucide/svelte";
+  import { LogOut, Mic, MicOff, MonitorOff, MonitorUp, Radio, Settings } from "@lucide/svelte";
   import { ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
 
   let {
     muted,
     ptt,
+    screenActive,
+    screenSelf,
+    screenPresenter,
+    screenStarting,
     onmute,
     onpttstart,
     onpttend,
+    onscreenshare,
+    onstopscreen,
     onsettings,
     onleave,
   }: {
     muted: boolean;
     ptt: boolean;
+    screenActive: boolean;
+    screenSelf: boolean;
+    screenPresenter: string;
+    screenStarting: boolean;
     onmute: () => void;
     onpttstart: () => void;
     onpttend: () => void;
+    onscreenshare: () => void;
+    onstopscreen: () => void;
     onsettings: () => void;
     onleave: () => void;
   } = $props();
+
+  let screenBusy = $derived(screenActive && !screenSelf);
+  let screenLabel = $derived(
+    screenSelf
+      ? ru.screen.stop
+      : screenBusy
+        ? screenPresenter
+          ? ru.screen.busy(screenPresenter)
+          : ru.screen.busyUnknown
+        : ru.screen.start,
+  );
 
   function startPtt(event: PointerEvent) {
     event.preventDefault();
@@ -73,6 +96,19 @@
     <Radio size={18} aria-hidden="true" />
     PTT
   </button>
+
+  <IconButton
+    label={screenLabel}
+    active={screenSelf}
+    disabled={screenBusy || screenStarting}
+    onclick={screenSelf ? onstopscreen : onscreenshare}
+  >
+    {#if screenSelf}
+      <MonitorOff size={20} />
+    {:else}
+      <MonitorUp size={20} />
+    {/if}
+  </IconButton>
 
   <div class="flex-1"></div>
 
