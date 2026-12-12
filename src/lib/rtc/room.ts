@@ -68,7 +68,20 @@ export class ZhakoRoom {
     handlers: RoomHandlers,
   ): Promise<ZhakoRoom> {
     const room = joinRoom(
-      { appId: APP_ID, password: code, maxUsers: MAX_USERS },
+      {
+        appId: APP_ID,
+        password: code,
+        maxUsers: MAX_USERS,
+        relayConfig: {
+          urls: [
+            "wss://nos.lol",
+            "wss://relay.snort.social",
+            "wss://nostr.data.haus",
+            "wss://relay.mostro.network",
+          ],
+          redundancy: 4,
+        },
+      },
       roomIdForCode(code),
     );
 

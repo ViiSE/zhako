@@ -2,6 +2,21 @@
 
 All notable changes to zhako are documented here.
 
+## [0.1.1] — 2026-12-13
+
+### Added
+
+- User display names, persisted locally and shared with room participants.
+- Deterministic colored avatars with initials.
+- RNNoise WASM "enhanced" noise suppression mode with fallback to standard.
+- Pinned Nostr relay list for more reliable cross-network signaling.
+
+### Fixed
+
+- Device settings are restored before the microphone stream starts.
+- Join timeout and ICE connection watchdog.
+- Consistent LF line endings for CI formatting checks.
+
 ## [0.1.0] — 2026-12-10
 
 First MVP.
