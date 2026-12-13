@@ -1,8 +1,19 @@
 <script lang="ts">
-  import { AudioLines, Check, Pencil, Play, Plus, Trash2, X } from "@lucide/svelte";
+  import {
+    AudioLines,
+    Check,
+    Pencil,
+    Play,
+    Plus,
+    Square,
+    Trash2,
+    Volume2,
+    X,
+  } from "@lucide/svelte";
   import { activeRoom } from "../rtc/connection";
   import { sounds as soundEffects } from "../audio/sounds";
   import { soundboard } from "../audio/soundboard.svelte";
+  import { remoteSoundboard } from "../rtc/remote-soundboard";
   import {
     importUserSound,
     readUserSound,
@@ -23,6 +34,15 @@
   let draftName = $state("");
 
   let sounds = $derived(settings.values.soundboard.sounds);
+
+  function changeVolume(event: Event): void {
+    const value = Number((event.currentTarget as HTMLInputElement).value);
+    soundboard.setVolume(value);
+    remoteSoundboard.setVolume(value);
+    void settings.update({
+      soundboard: { ...settings.values.soundboard, volume: value },
+    });
+  }
 
   function message(errorValue: unknown): string {
     if (errorValue instanceof UserSoundError) {
@@ -70,6 +90,10 @@
       const buffer = await soundEffects.decode(data);
       if (!buffer) throw new Error("decode-failed");
       const started = await soundboard.play(buffer);
+      if (!started) {
+        error = ru.soundboard.rateLimited;
+        return;
+      }
       if (!started) {
         error = ru.soundboard.storage;
         return;
@@ -128,6 +152,11 @@
         </p>
       </div>
       <div class="flex items-center gap-1">
+        {#if soundboard.playing}
+          <IconButton label={ru.soundboard.stop} size="sm" onclick={() => soundboard.stop()}>
+            <Square size={15} />
+          </IconButton>
+        {/if}
         <IconButton
           label={ru.soundboard.add}
           size="sm"
@@ -141,6 +170,23 @@
         </IconButton>
       </div>
     </header>
+
+    <div class="flex items-center gap-2 border-b border-z-hairline px-4 py-2">
+      <Volume2 size={14} class="shrink-0 text-z-ink-tertiary" aria-hidden="true" />
+      <input
+        type="range"
+        min="0"
+        max="100"
+        step="1"
+        value={soundboard.volume}
+        oninput={changeVolume}
+        class="h-1 flex-1 accent-z-primary"
+        aria-label={ru.soundboard.volume}
+      />
+      <span class="w-9 text-right font-mono text-[11px] text-z-ink-tertiary">
+        {soundboard.volume}%
+      </span>
+    </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto p-2">
       {#if sounds.length === 0}

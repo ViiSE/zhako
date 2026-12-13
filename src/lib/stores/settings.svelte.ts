@@ -65,7 +65,7 @@ export type SettingsValues = {
   history: { enabled: boolean; retentionDays: number };
   avatar: { path: string; hash: string };
   links: { openExternal: boolean };
-  soundboard: { sounds: UserSoundRef[] };
+  soundboard: { sounds: UserSoundRef[]; volume: number };
 };
 
 const DEFAULTS: SettingsValues = {
@@ -82,7 +82,7 @@ const DEFAULTS: SettingsValues = {
   history: { enabled: true, retentionDays: 30 },
   avatar: { path: "", hash: "" },
   links: { openExternal: true },
-  soundboard: { sounds: [] },
+  soundboard: { sounds: [], volume: 70 },
 };
 
 function cloneDefaults(): SettingsValues {
@@ -238,6 +238,10 @@ export function normalizeSettingsValues(
     links: { openExternal: bool(value.links?.openExternal, DEFAULTS.links.openExternal) },
     soundboard: {
       sounds: normalizeUserSounds((value.soundboard as { sounds?: unknown } | undefined)?.sounds),
+      volume: volume(
+        (value.soundboard as { volume?: unknown } | undefined)?.volume,
+        DEFAULTS.soundboard.volume,
+      ),
     },
   };
 }

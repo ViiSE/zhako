@@ -99,6 +99,9 @@ export const ru = {
   },
   soundboard: {
     title: "Мои звуки",
+    volume: "Громкость soundboard",
+    stop: "Остановить звук",
+    rateLimited: "Подождите пару секунд перед следующим звуком.",
     subtitle: "Слышат все участники",
     open: "Открыть звуковую панель",
     close: "Закрыть звуковую панель",
@@ -106,7 +109,6 @@ export const ru = {
     empty: "Пока нет своих звуков.",
     emptyHint: "Добавьте mp3, ogg или wav до 5 МБ и 30 секунд.",
     play: "Воспроизвести",
-    stop: "Остановить",
     rename: "Переименовать",
     delete: "Удалить",
     played: (name: string, sound: string) => `${name}: ${sound}`,

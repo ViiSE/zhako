@@ -58,7 +58,12 @@ async function sha256Hex(data: Uint8Array): Promise<string> {
 }
 
 function updateSounds(next: UserSoundRef[]): void {
-  void settings.update({ soundboard: { sounds: next.slice(0, MAX_USER_SOUNDS) } });
+  void settings.update({
+    soundboard: {
+      sounds: next.slice(0, MAX_USER_SOUNDS),
+      volume: settings.values.soundboard.volume,
+    },
+  });
 }
 
 export function userSounds(): UserSoundRef[] {

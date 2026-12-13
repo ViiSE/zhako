@@ -243,6 +243,8 @@
       audio.selectedInputId = settings.values.inputId;
       audio.selectedOutputId = settings.values.outputId;
       audio.noiseMode = settings.values.noiseMode;
+      soundboard.setVolume(settings.values.soundboard.volume);
+      remoteSoundboard.setVolume(settings.values.soundboard.volume);
       if (settings.values.outputId) {
         void remoteAudio.setSinkId(settings.values.outputId).catch(() => {
           // The saved output may no longer exist; the settings dialog will show it.

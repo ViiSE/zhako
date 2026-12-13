@@ -1,6 +1,12 @@
 /** Plays the continuous soundboard track of every peer. */
 class RemoteSoundboardManager {
   private entries = new Map<string, HTMLAudioElement>();
+  private volume = 0.7;
+
+  setVolume(percent: number): void {
+    this.volume = Math.min(1, Math.max(0, percent / 100));
+    for (const audio of this.entries.values()) audio.volume = this.volume;
+  }
 
   attach(userId: string, stream: MediaStream): void {
     let audio = this.entries.get(userId);
@@ -12,7 +18,7 @@ class RemoteSoundboardManager {
     }
 
     if (audio.srcObject !== stream) audio.srcObject = stream;
-    audio.volume = 1;
+    audio.volume = this.volume;
     void audio.play().catch(() => {});
   }
 
