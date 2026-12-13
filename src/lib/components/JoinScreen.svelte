@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { AlertCircle } from "@lucide/svelte";
+  import { AlertCircle, Search, Trash2 } from "@lucide/svelte";
   import { session } from "../stores/session.svelte";
+  import { settings } from "../stores/settings.svelte";
   import { formatRoomCode, isValidRoomCode, normalizeRoomCode } from "../room-code";
+  import { recentRooms, removeRoom, roomTitle } from "../rooms";
   import { ru } from "../i18n/ru";
   import NameInput from "./NameInput.svelte";
   import ZhakoLogo from "./ZhakoLogo.svelte";
@@ -12,9 +14,34 @@
   let code = $state(session.roomCode);
   let inputEl = $state<HTMLInputElement>();
   let nameInput = $state<NameInput>();
+  let query = $state("");
   let formatted = $derived(formatRoomCode(code));
   let valid = $derived(isValidRoomCode(code));
   let joining = $derived(session.state === "joining");
+  let recent = $derived.by(() => {
+    const needle = query.trim().toLowerCase();
+    return recentRooms()
+      .filter((room) => {
+        if (!needle) return true;
+        return (
+          roomTitle(room).toLowerCase().includes(needle) ||
+          room.code.toLowerCase().includes(needle) ||
+          formatRoomCode(room.code).toLowerCase().includes(needle)
+        );
+      })
+      .slice(0, 6);
+  });
+
+  function pickRoom(record: (typeof settings.values.rooms)[number]): void {
+    session.reset();
+    code = normalizeRoomCode(record.code);
+    inputEl?.focus();
+  }
+
+  function forgetRoom(event: MouseEvent, roomId: string): void {
+    event.stopPropagation();
+    removeRoom(roomId);
+  }
 
   onMount(() => {
     inputEl?.focus();
@@ -123,6 +150,59 @@
         {ru.join.create}
       </button>
     </form>
+
+    {#if settings.values.rooms.length > 0}
+      <section class="mt-5" aria-labelledby="recent-rooms-title">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <h2
+            id="recent-rooms-title"
+            class="text-[12px] font-medium leading-[1.4] tracking-[0.1px] text-z-ink-muted"
+          >
+            {ru.join.recentTitle}
+          </h2>
+          {#if settings.values.rooms.length > 3}
+            <label class="relative flex h-7 w-40 items-center">
+              <Search size={13} class="pointer-events-none absolute left-2 text-z-ink-tertiary" />
+              <input
+                bind:value={query}
+                aria-label={ru.join.recentSearch}
+                placeholder={ru.join.recentSearch}
+                class="h-7 w-full rounded-z-sm border border-z-hairline bg-z-surface-1 pl-7 pr-2 text-[11px] text-z-ink placeholder:text-z-ink-tertiary focus:border-z-primary"
+                style="outline: none;"
+              />
+            </label>
+          {/if}
+        </div>
+
+        <div class="max-h-40 space-y-1 overflow-y-auto">
+          {#each recent as room (room.roomId)}
+            <div class="group flex items-center rounded-z-sm hover:bg-z-surface-2">
+              <button
+                type="button"
+                class="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-1.5 text-left"
+                onclick={() => pickRoom(room)}
+              >
+                <span class="truncate text-[12px] font-medium text-z-ink">{roomTitle(room)}</span>
+                <span class="shrink-0 font-mono text-[10px] tracking-[0.2px] text-z-ink-tertiary">
+                  {formatRoomCode(room.code)}
+                </span>
+              </button>
+              <button
+                type="button"
+                class="mr-1 grid h-6 w-6 shrink-0 place-items-center rounded-z-sm text-z-ink-tertiary opacity-0 transition-opacity duration-[120ms] hover:bg-z-surface-3 hover:text-z-danger group-hover:opacity-100 focus-visible:opacity-100"
+                aria-label={ru.join.recentRemove}
+                onclick={(event) => forgetRoom(event, room.roomId)}
+              >
+                <Trash2 size={12} />
+              </button>
+            </div>
+          {/each}
+          {#if recent.length === 0}
+            <p class="px-2 py-1.5 text-[11px] text-z-ink-tertiary">{ru.join.recentEmpty}</p>
+          {/if}
+        </div>
+      </section>
+    {/if}
 
     <p class="mt-3 text-[12px] leading-[1.4] tracking-[0.1px] text-z-ink-subtle">
       {ru.join.createHint}

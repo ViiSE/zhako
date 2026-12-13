@@ -11,6 +11,7 @@ All notable changes to zhako are documented here.
 - Custom per-event sounds: import a local audio file (up to 1 MB / 10 seconds), preview, replace and reset. Files stay in `zhako-data/sounds/` and are never sent to peers.
 - Local storage foundation: `app_paths`, bounded blob/sound storage and JSONL room history commands next to the portable exe.
 - Soundboard «Мои звуки»: local `user-sounds/` library, add/rename/delete, Play to all participants, separate audio stream, Stop, volume and 2-second rate limit.
+- Recent rooms on the join screen and shared room names with last-write-wins updates, header title and persistent recent list.
 - Local chat history per room in SQLite next to the portable exe: 50/100/200/500/1000 MiB or unlimited, retention 0/7/30/90/365 days, separate text/attachment usage, paged loading, history divider, clear room/all with confirmation and VACUUM.
 - One-time JSONL → SQLite history migration with `.migrated` backups.
 - History keeps image attachments in `attachments/<sha256>` and restores them after restart; image pixel headers are checked before decode.

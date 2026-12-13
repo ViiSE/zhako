@@ -19,6 +19,7 @@ import {
 } from "./screen";
 import { isSoundboardMetadata, normalizeSoundboardEvent, type SoundboardEvent } from "./soundboard";
 import { normalizeAvatarWire, type AvatarWire } from "./avatar-wire";
+import { normalizeRoomName, normalizeRoomNameState, type RoomNameState } from "./room-name";
 
 export type { RoomPresence } from "./presence";
 
@@ -59,6 +60,7 @@ export type RoomHandlers = {
   onSoundboardStream: (userId: string, stream: MediaStream) => void;
   onSoundboard: (userId: string, event: SoundboardEvent) => void;
   onAvatar: (userId: string, wire: AvatarWire) => void;
+  onRoomName: (state: RoomNameState) => void;
   onPresence: (userId: string, presence: RoomPresence) => void;
   onChat: (userId: string, wire: ChatWire) => void;
   onAttachment: (userId: string, packet: Uint8Array | ArrayBuffer) => void;
@@ -82,6 +84,7 @@ export class ZhakoRoom {
     private readonly screenState: UserState<ScreenState>,
     private readonly soundboardAction: MessageAction<SoundboardEvent>,
     private readonly avatarAction: MessageAction<AvatarWire>,
+    private readonly roomNameState: UserState<RoomNameState>,
     readonly selfId: string,
     private readonly media: { current: MediaStream },
     private readonly screenMedia: { current: MediaStream | null },
@@ -135,6 +138,11 @@ export class ZhakoRoom {
       active: false,
       hasAudio: false,
     });
+    const roomNameState = room.makeUserState<RoomNameState>("zhako-room", {
+      name: "",
+      updatedAt: 0,
+      updatedBy: "",
+    });
     const media = { current: stream };
     const screenMedia: { current: MediaStream | null } = { current: null };
     const soundboardMedia: { current: MediaStream | null } = { current: null };
@@ -164,6 +172,8 @@ export class ZhakoRoom {
               })
               .catch(() => {});
           }
+          const sharedName = normalizeRoomNameState(roomNameState.get(userId));
+          if (sharedName) handlers.onRoomName(sharedName);
           handlers.onUserJoin(userId, presenceFrom(presenceState.get(userId)));
         },
         { replay: true },
@@ -219,6 +229,14 @@ export class ZhakoRoom {
         },
         { replay: true },
       ),
+      roomNameState.onChange(
+        (value, context) => {
+          if (context.self) return;
+          const normalized = normalizeRoomNameState(value);
+          if (normalized) handlers.onRoomName(normalized);
+        },
+        { replay: true },
+      ),
       screenState.onChange(
         (value, context) => {
           if (context.self) return;
@@ -244,6 +262,7 @@ export class ZhakoRoom {
       screenState,
       soundboardAction,
       avatarAction,
+      roomNameState,
       self.userId,
       media,
       screenMedia,
@@ -270,6 +289,16 @@ export class ZhakoRoom {
 
   async setName(name: string): Promise<void> {
     await this.updatePresence({ name });
+  }
+
+  async setRoomName(name: string, updatedAt = Date.now()): Promise<void> {
+    const normalized = normalizeRoomName(name);
+    if (!normalized) return;
+    await this.roomNameState.set({
+      name: normalized,
+      updatedAt,
+      updatedBy: this.selfId,
+    });
   }
 
   async setAvatarVersion(version: string): Promise<void> {

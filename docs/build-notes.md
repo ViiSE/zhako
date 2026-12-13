@@ -315,6 +315,17 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Exe **7 518 208 байт**, SHA256 `5C9651B790D7AF14911C9D4B8B4202F3D389DC55710E74EA6D9145134EF99CFF`; check 0/0, **142 теста / 22 файла**, Prettier/cargo fmt clean.
 - Ограничения: append-trim только каждые 50 сообщений; 500 МБ, повреждённая БД и WAL-reopen не stress-тестировались; браузерный fallback — localStorage; таблица `rooms` оставлена для ROOM; GIF pause/reduced-motion и progress/retry не сделаны.
 
+## Комнаты: недавние и общее имя (14.12.2026)
+
+- `settings.rooms` хранит `{roomId,code,name,lastJoinedAt}`, максимум 50; join делает upsert, имя по умолчанию «Комната XXXX».
+- JoinScreen: до 6 недавних комнат, поиск при >3, клик подставляет код, корзина удаляет запись. Список переживает reload.
+- Имя комнаты: `makeUserState("zhako-room", {name,updatedAt,updatedBy})`, last-write-wins по `updatedAt`, tie-break по `userId`; max 32, trim/control chars.
+- Имя видно в шапке (кнопка с `Pencil`) и в `document.title`; диалог переименования 420px.
+- Runtime Chrome (2 клиента): A→«Вечерний созвон», B увидел; B→«Другое имя», A увидел; повторный вход/late join получил имя; reload сохранил недавнюю комнату; удаление записи очистило список.
+- Tauri runtime: имя в шапке/`document.title`, запись в `zhako-settings.json`, после restart недавняя комната и клик по ней. Исправлен возврат к имени по умолчанию при входе без пиров: `join()` берёт имя из `settings.rooms` с `updatedAt:0`, живое состояние его перекрывает. После фикса повторный вход без пиров сохранил «Тест Tauri 2».
+- Exe: **7 519 744 байта**, SHA256 `87C3DFBF2CB6063A21A9E581A5F2E08489BDF31991092047E612B1AC92384EC7`; 150 тестов, check 0/0, Prettier/cargo fmt clean.
+- `check` 0/0, **150 тестов / 24 файла**, Prettier/cargo fmt clean.
+
 ## Известные проблемы и ограничения M3–M5
 
 1. **Микрофон в WebView2 требует одного клика.** Wry 0.58.2 без `permission_handler` оставляет нативный prompt WebView2; после «Разрешить» доступ сохраняется в user data dir. Бесшовный вариант — `on_permission_request` с `Allow` для `Microphone`, но это лишнее доверие без спроса.

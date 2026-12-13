@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { Activity, Copy, Link2, MessageCircle } from "@lucide/svelte";
+  import { Activity, Copy, Link2, MessageCircle, Pencil } from "@lucide/svelte";
   import { formatRoomCode } from "../room-code";
   import { roomIdForCode } from "../rtc/code";
   import { inviteUrl } from "../rtc/invite";
@@ -19,6 +19,7 @@
   import { EMPTY_STATS, startStatsSampler, type LinkStats } from "../rtc/stats";
   import { formatShortcut, ru } from "../i18n/ru";
   import ChatPanel from "./ChatPanel.svelte";
+  import RoomNameDialog from "./RoomNameDialog.svelte";
   import SoundboardPanel from "./SoundboardPanel.svelte";
   import ControlBar from "./ControlBar.svelte";
   import IconButton from "./IconButton.svelte";
@@ -29,11 +30,20 @@
   import StatsDialog from "./StatsDialog.svelte";
   import Toast from "./Toast.svelte";
 
-  let { onleave }: { onleave: () => void } = $props();
+  let {
+    onleave,
+    roomName,
+    onrename,
+  }: {
+    onleave: () => void;
+    roomName: string;
+    onrename: (name: string) => void | Promise<void>;
+  } = $props();
 
   let ptt = $state(false);
   let settingsOpen = $state(false);
   let statsOpen = $state(false);
+  let nameOpen = $state(false);
   let toast = $state<string | null>(null);
   let soundboardOpen = $state(false);
   let stats = $state<LinkStats>(EMPTY_STATS);
@@ -54,6 +64,13 @@
       session.peers.map((peer) => peer.userId),
     ),
   );
+
+  $effect(() => {
+    document.title = roomName ? `${roomName} · zhako` : "zhako";
+    return () => {
+      document.title = "zhako";
+    };
+  });
   let peerDetails = $derived(
     new Map(
       session.peers.map((peer) => [
@@ -347,6 +364,16 @@
 
 <div class="flex h-dvh flex-col bg-z-canvas">
   <header class="flex h-14 shrink-0 items-center gap-1.5 border-b border-z-hairline px-4">
+    <button
+      type="button"
+      class="flex min-w-0 max-w-[170px] items-center gap-1 rounded-z-sm px-1 py-0.5 text-left transition-colors duration-[120ms] hover:bg-z-surface-2"
+      title={ru.room.renameAction}
+      onclick={() => (nameOpen = true)}
+    >
+      <span class="truncate text-[13px] font-medium leading-[1.3] text-z-ink">{roomName}</span>
+      <Pencil size={12} class="shrink-0 text-z-ink-tertiary" aria-hidden="true" />
+    </button>
+
     <span
       class="truncate rounded-full border border-z-hairline bg-z-surface-2 px-2.5 py-0.5 font-mono text-[12px] leading-[1.4] tracking-[0.3px] text-z-ink-muted"
       title={code}
@@ -509,5 +536,12 @@
     onshortcutchange={changePttShortcut}
   />
   <StatsDialog open={statsOpen} {stats} onclose={() => (statsOpen = false)} />
+  <RoomNameDialog
+    open={nameOpen}
+    value={roomName}
+    onclose={() => (nameOpen = false)}
+    onsave={(name) => void onrename(name)}
+  />
+
   <Toast message={toast} onclose={() => (toast = null)} />
 </div>

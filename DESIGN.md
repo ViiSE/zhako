@@ -422,6 +422,17 @@ Focus: `outline: 2px solid primary; outline-offset: 2px` — всегда, да�
 - Вложения истории — обычный thumbnail; loading/error используют те же
   состояния, что live-сообщения.
 
+### 4.13 Recent rooms and room name
+
+- Join screen: секция «Недавние комнаты» под формой, до 6 строк; имя `ink`,
+  код — mono `ink-tertiary`; hover `surface-2`, корзина появляется на hover/focus.
+  При >3 комнатах — компактный поиск 160px с иконкой `Search`.
+- Шапка комнаты: имя кнопкой с `Pencil`, `truncate` до 170px, затем mono-код.
+  Клик открывает диалог 420px с input (max 32), Save — primary, Cancel — ghost.
+- `document.title` = `<имя> · zhako`, после выхода снова `zhako`.
+- Имя общее: last-write-wins по `updatedAt`, tie-break по `userId`; конфликтов
+  в UI не показываем — побеждает более свежее значение.
+
 ## 5. Layout & Spacing
 
 - Базовая единица — 4px. Шкала: 4 / 8 / 12 / 16 / 24 / 32 / 48.

@@ -29,6 +29,13 @@
     type RoomPresence,
   } from "./lib/rtc/room";
   import { normalizeDisplayName, peerNameFor } from "./lib/rtc/name";
+  import {
+    defaultRoomName,
+    isNewerRoomName,
+    normalizeRoomName,
+    type RoomNameState,
+  } from "./lib/rtc/room-name";
+  import { upsertRoom } from "./lib/rooms";
   import { listenForJoinLinks } from "./lib/deeplink";
   import { ru } from "./lib/i18n/ru";
 
@@ -45,6 +52,10 @@
   let settingsRestored = $state(false);
   let settingsReady: Promise<void> = Promise.resolve();
   let sentAvatarVersion: string | null = null;
+  let sharedRoom = $state<RoomNameState | null>(null);
+  let roomName = $derived(
+    sharedRoom?.name || (session.roomCode ? defaultRoomName(session.roomCode) : "Комната"),
+  );
 
   function stopPresenceTimer(): void {
     if (presenceTimer) clearInterval(presenceTimer);
@@ -163,6 +174,28 @@
     });
   }
 
+  function applyRoomName(state: RoomNameState): void {
+    if (!isNewerRoomName(state, sharedRoom)) return;
+    sharedRoom = state;
+    const code = session.roomCode;
+    if (code) upsertRoom({ roomId: roomIdForCode(code), code, name: state.name });
+  }
+
+  async function renameRoom(name: string): Promise<void> {
+    const room = activeRoom.current;
+    const code = session.roomCode;
+    const normalized = normalizeRoomName(name);
+    if (!room || !code || !normalized) return;
+    const next: RoomNameState = {
+      name: normalized,
+      updatedAt: Math.max(Date.now(), (sharedRoom?.updatedAt ?? 0) + 1),
+      updatedBy: room.selfId,
+    };
+    sharedRoom = next;
+    upsertRoom({ roomId: roomIdForCode(code), code, name: normalized });
+    await room.setRoomName(normalized, next.updatedAt).catch(() => {});
+  }
+
   function makeRoomHandlers(): RoomHandlers {
     return {
       onUserJoin: (userId, presence) => {
@@ -220,6 +253,9 @@
       },
       onPresence: (userId, presence) => {
         applyPresence(userId, presence);
+      },
+      onRoomName: (state) => {
+        applyRoomName(state);
       },
       onChat: (userId, wire) => {
         session.ensurePeer(userId);
@@ -402,6 +438,10 @@
 
       // Existing peers are replayed during connect; suppress their join cues.
       joinedSoundPeers.clear();
+      const remembered = settings.values.rooms.find(
+        (entry) => entry.roomId === roomIdForCode(code),
+      );
+      sharedRoom = remembered ? { name: remembered.name, updatedAt: 0, updatedBy: "" } : null;
       soundReadyAt = Date.now() + 1500;
 
       const connectPromise = ZhakoRoom.connect(
@@ -451,6 +491,11 @@
       me.avatar = profile.dataUrl;
       me.avatarVersion = profile.hash;
       session.addPeer(me);
+      upsertRoom({
+        roomId: roomIdForCode(code),
+        code,
+        name: (sharedRoom as RoomNameState | null)?.name ?? defaultRoomName(code),
+      });
       void chat.setHistoryContext(roomIdForCode(code), room.selfId);
       sentAvatarVersion = profile.hash;
       const avatarWire = profile.wire();
@@ -481,6 +526,7 @@
   async function leave() {
     joinToken += 1;
     sentAvatarVersion = null;
+    sharedRoom = null;
     stopPresenceTimer();
     stopDiscoveryTimer();
     const room = activeRoom.current;
@@ -514,7 +560,7 @@
 </script>
 
 {#if session.state === "connected" || session.state === "reconnecting"}
-  <RoomScreen onleave={leave} />
+  <RoomScreen onleave={leave} {roomName} onrename={renameRoom} />
 {:else}
   <JoinScreen onjoin={join} oncreate={createRoom} />
 {/if}
