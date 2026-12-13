@@ -1,17 +1,27 @@
 <script lang="ts">
-  import { Loader2, Maximize2, Minimize2, MonitorOff } from "@lucide/svelte";
+  import { Loader2, Maximize2, Minimize2, MonitorOff, Volume2, VolumeX } from "@lucide/svelte";
   import { ru } from "../i18n/ru";
 
   let {
     stream,
     presenterName,
     self = false,
+    hasAudio = false,
+    audioVolume = 80,
+    audioMuted = false,
     onstop,
+    onvolume,
+    onmute,
   }: {
     stream: MediaStream | null;
     presenterName: string;
     self?: boolean;
+    hasAudio?: boolean;
+    audioVolume?: number;
+    audioMuted?: boolean;
     onstop?: () => void;
+    onvolume?: (value: number) => void;
+    onmute?: (muted: boolean) => void;
   } = $props();
 
   let videoEl = $state<HTMLVideoElement | null>(null);
@@ -76,6 +86,12 @@
   >
     <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-z-success" aria-hidden="true"></span>
     <span class="truncate">{label}</span>
+    {#if hasAudio}
+      <span class="flex shrink-0 items-center gap-1 border-l border-z-hairline-strong pl-1.5">
+        <Volume2 size={12} aria-hidden="true" />
+        {ru.screen.withAudio}
+      </span>
+    {/if}
   </div>
 
   <div class="absolute right-3 top-3 flex items-center gap-2">
@@ -105,6 +121,36 @@
       </button>
     {/if}
   </div>
+
+  {#if hasAudio && !self}
+    <div
+      class="absolute bottom-3 left-3 flex items-center gap-2 rounded-z-md border border-z-hairline-strong bg-z-surface-2/90 px-2 py-1.5"
+    >
+      <button
+        type="button"
+        onclick={() => onmute?.(!audioMuted)}
+        aria-label={audioMuted ? ru.screen.audioUnmute : ru.screen.audioMute}
+        aria-pressed={audioMuted}
+        title={audioMuted ? ru.screen.audioUnmute : ru.screen.audioMute}
+        class="grid h-6 w-6 place-items-center rounded-z-sm text-z-ink-muted transition-colors duration-[120ms] hover:bg-z-surface-3 hover:text-z-ink focus-visible:outline-none"
+      >
+        {#if audioMuted}
+          <VolumeX size={14} aria-hidden="true" />
+        {:else}
+          <Volume2 size={14} aria-hidden="true" />
+        {/if}
+      </button>
+      <input
+        type="range"
+        min="0"
+        max="100"
+        value={audioVolume}
+        aria-label={ru.screen.audioVolume}
+        oninput={(event) => onvolume?.(Number((event.currentTarget as HTMLInputElement).value))}
+        class="h-1 w-20 cursor-pointer accent-z-primary"
+      />
+    </div>
+  {/if}
 
   {#if !stream}
     <div class="grid h-full w-full place-items-center text-center">

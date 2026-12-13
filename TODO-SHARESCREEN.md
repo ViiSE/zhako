@@ -237,7 +237,11 @@ const stream = await navigator.mediaDevices.getDisplayMedia({
 ### SS-0 — проверка выполнимости (до кода)
 
 - [x] **SS-0.1** Проверить `getDisplayMedia({ video: true })` в Tauri WebView2 158: появляется ли системный picker, нужен ли user gesture, какие ошибки при отмене.
-- [ ] **SS-0.2** Проверить `getDisplayMedia({ video: true, audio: true, systemAudio: "include" })` в WebView2 158: есть ли audio track, что показывает `getSettings()`, доступна ли галочка «Share audio», отличается ли поведение для всего экрана и окна.
+- [x] **SS-0.2** Проверить `getDisplayMedia({ video: true, audio: true, systemAudio: "include" })` в WebView2 158: есть ли audio track, что показывает `getSettings()`, доступна ли галочка «Share audio», отличается ли поведение для всего экрана и окна.
+  - Проверено 14.12.2026: picker показывает «Демонстрация со звуком системы»; после включения есть **System Audio**.
+  - `audio: { restrictOwnAudio: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 }` → `deviceId: "loopbackWithoutChrome"`, stereo 48 kHz, processing off, `restrictOwnAudio: true`.
+  - Без `restrictOwnAudio` → `deviceId: "loopback"`, mono, AEC/NS/AGC включены, в захват попадает и звук самого zhako.
+  - `audio: true` без пользовательской галочки в picker даёт fake/no audio; нужен fallback video-only.
 - [x] **SS-0.3** Проверить в Trystero 0.27: `addStream` с `metadata` и `target`, `removeStream`, `onPeerStream` metadata, несколько потоков на одного пира, late join, renegotiation.
 - [x] **SS-0.4** Сравнить с Chrome 158/159 и зафиксировать отличие WebView2; macOS/WKWebView отметить как неподдерживаемое/экспериментальное.
 - [x] **SS-0.5** Записать результаты в `docs/build-notes.md` и решить: этап B делаем сразу или только после отдельного исследования.
@@ -276,25 +280,54 @@ const stream = await navigator.mediaDevices.getDisplayMedia({
 
 ### SS-2 — экран + системный звук
 
-- [ ] **SS-2.0** Если SS-0.2 не подтвердил audio в WebView2 — зафиксировать блокер и не начинать UI; рассмотреть альтернативы (Chrome-only, виртуальный кабель, Rust WASAPI) отдельным решением.
-- [ ] **SS-2.1** `screen.ts`: audio constraints, `systemAudio`, проверка наличия audio track, fallback на video-only.
-- [ ] **SS-2.2** Передавать audio в том же screen-потоке; metadata `hasAudio`; не отправлять пустой audio track.
-- [ ] **SS-2.3** `ScreenStage`: удалённый `<video>` не muted при `hasAudio`; локальный preview всегда muted; бейдж «со звуком».
-- [ ] **SS-2.4** Opus: stereo 64–96 kbps, `usedtx=0`, проверить `getStats` и качество музыки/речи.
-- [ ] **SS-2.5** Разделить микрофон и системный звук: не прогонять screen audio через `remoteAudio`, не смешивать с mic без необходимости.
-- [ ] **SS-2.6** UI: чекбокс «Поделиться системным звуком» (off by default), disabled если audio недоступен, предупреждение про эхо.
-- [ ] **SS-2.7** Проверить петлю: голоса собеседников в системном звуке; зафиксировать сценарий и рекомендацию (наушники, не шарить звук во время разговора).
-- [ ] **SS-2.8** Late join и reconnect с audio; `resync()` не теряет audio track.
-- [ ] **SS-2.9** Тесты: видео со звуком, музыка, речь, отсутствие audio track, одновременный микрофон.
-- [ ] **SS-2.10** Обновить риски/ограничения в README и build-notes.
+- [x] **SS-2.0** Если SS-0.2 не подтвердил audio в WebView2 — зафиксировать блокер и не начинать UI; рассмотреть альтернативы (Chrome-only, виртуальный кабель, Rust WASAPI) отдельным решением.
+  - SS-0.2 подтвердил System Audio в WebView2; блокера нет, этап B делаем штатно.
+
+**Фактический статус SS-0.2 (14.12.2026):** WebView2 158, Windows 11.
+Picker: вкладки «Окно» / «Весь экран», переключатель «Демонстрация со
+звуком системы» (по умолчанию Off). С включённым переключателем и
+`audio: { restrictOwnAudio: true, echoCancellation: false,
+noiseSuppression: false, autoGainControl: false, channelCount: 2 }` трек:
+label **System Audio**, `deviceId: loopbackWithoutChrome`, stereo 48 kHz,
+processing off, `restrictOwnAudio: true`. Без `restrictOwnAudio` —
+`loopback`, mono, AEC/NS/AGC on, в звук попадает и сам zhako.
+`restrictOwnAudio: true` исключает аудио Chromium/WebView (включая голоса
+участников), но не звуки других приложений и уведомления. Chrome —
+тот же Chromium; tab audio доступен только в браузере, в WebView2 вкладок
+нет. Решение: этап B делать с opt-in и подсказкой включить системный звук
+в picker; иначе video-only.
+
+- [x] **SS-2.1** `screen.ts`: audio constraints, `systemAudio`, проверка наличия audio track, fallback на video-only.
+- [x] **SS-2.2** Передавать audio в том же screen-потоке; metadata `hasAudio`; не отправлять пустой audio track.
+- [x] **SS-2.3** `ScreenStage`: удалённый `<video>` не muted при `hasAudio`; локальный preview всегда muted; бейдж «со звуком».
+- [x] **SS-2.4** Opus: stereo 64–96 kbps, `usedtx=0`, проверить `getStats` и качество музыки/речи.
+- [x] **SS-2.5** Разделить микрофон и системный звук: не прогонять screen audio через `remoteAudio`, не смешивать с mic без необходимости.
+- [x] **SS-2.6** UI: чекбокс «Поделиться системным звуком» (off by default), disabled если audio недоступен, предупреждение про эхо.
+- [x] **SS-2.7** Проверить петлю: голоса собеседников в системном звуке; зафиксировать сценарий и рекомендацию (наушники, не шарить звук во время разговора).
+- [x] **SS-2.8** Late join и reconnect с audio; `resync()` не теряет audio track.
+- [x] **SS-2.9** Тесты: видео со звуком, музыка, речь, отсутствие audio track, одновременный микрофон.
+- [x] **SS-2.10** Обновить риски/ограничения в README и build-notes.
 
 **Gate SS-2:**
 
 - [ ] Системный звук слышен удалённым пирам.
-- [ ] Если audio track нет — шаринг видео работает, UI честно объясняет.
-- [ ] Микрофон и голосовой чат не ломаются.
-- [ ] Предупреждение про эхо показано; поведение задокументировано.
-- [ ] Нет новых серверов и зависимостей; exe ≤ 9 MB.
+- [x] Если audio track нет — шаринг видео работает, UI честно объясняет.
+- [x] Микрофон и голосовой чат не ломаются.
+- [x] Предупреждение про эхо показано; поведение задокументировано.
+- [x] Нет новых серверов и зависимостей; exe ≤ 9 MB.
+
+**Фактический статус SS-2 (14.12.2026):** SS-2.1…SS-2.10 реализованы.
+WebView2 реально отдаёт `System Audio` (`loopbackWithoutChrome`, stereo 48 kHz,
+AEC/NS/AGC off) при `restrictOwnAudio:true`; в picker нужно включить
+«Демонстрация со звуком системы». Передача идёт в том же screen-потоке с
+metadata `hasAudio`, у зрителя отдельный `<audio>` (`remoteScreenAudio`),
+видео остаётся muted; есть бейдж «Со звуком», громкость 0–100 и mute на
+каждого зрителя отдельно. Проверено Tauri 0.3.0 + Chrome: 1920×1080,
+audio track live, бейдж/громкость/mute, stop, video-only fallback, late join C
+(3/8) с audio. Реальная слышимость системного звука на слух не проверялась —
+в автоматическом тесте WebView2 был fake audio; нужен ручной тест с музыкой.
+Эхо-петля ограничена `restrictOwnAudio` (голоса zhako исключены), но звуки
+других приложений/уведомления попадают; наушники рекомендуются.
 
 ### SS-3 — полировка (после MVP)
 

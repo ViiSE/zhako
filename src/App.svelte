@@ -316,6 +316,7 @@
       if (disposed) return;
       soundboard.setVolume(settings.values.soundboard.volume);
       remoteSoundboard.setVolume(settings.values.soundboard.volume);
+      screen.setVolume(settings.values.screen.volume);
       if (settings.values.outputId) {
         void remoteAudio.setSinkId(settings.values.outputId).catch(() => {
           // The saved output may no longer exist; the settings dialog will show it.
@@ -371,6 +372,7 @@
       outputId: audio.selectedOutputId,
       noiseMode: audio.noiseMode,
       displayName: settings.values.displayName,
+      screen: { volume: screen.volume },
     });
   });
 

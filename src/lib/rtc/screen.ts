@@ -51,6 +51,19 @@ export const SCREEN_CONSTRAINTS: DisplayMediaStreamOptions = {
   audio: false,
 };
 
+/**
+ * System audio captured by the WebView2 picker. `restrictOwnAudio` keeps
+ * Chromium/WebView audio (including zhako remote voices) out of the capture;
+ * other applications and notifications can still be present.
+ */
+const SYSTEM_AUDIO_CONSTRAINTS = {
+  restrictOwnAudio: true,
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: false,
+  channelCount: 2,
+} as unknown as MediaTrackConstraints;
+
 export type ScreenMetadata = {
   kind: "screen";
   hasAudio: boolean;
@@ -67,14 +80,19 @@ export function screenMetadata(hasAudio = false): ScreenMetadata {
 }
 
 /** Requests a display track. Must be called from a user gesture. */
-export async function startScreenCapture(): Promise<MediaStream> {
+export async function startScreenCapture(withAudio = false): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getDisplayMedia) {
     throw new ScreenError("unsupported", ru.screen.errors.unsupported);
   }
 
+  const constraints: DisplayMediaStreamOptions = {
+    ...SCREEN_CONSTRAINTS,
+    audio: withAudio ? SYSTEM_AUDIO_CONSTRAINTS : false,
+  };
+
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia(SCREEN_CONSTRAINTS);
+    stream = await navigator.mediaDevices.getDisplayMedia(constraints);
   } catch (error) {
     throw mapScreenError(error);
   }
@@ -87,7 +105,13 @@ export async function startScreenCapture(): Promise<MediaStream> {
 
   // Prefer sharp text over motion smoothing for code and slides.
   track.contentHint = "detail";
+  const audioTrack = stream.getAudioTracks()[0];
+  if (audioTrack) audioTrack.contentHint = "music";
   return stream;
+}
+
+export function streamHasAudio(stream: MediaStream | null): boolean {
+  return Boolean(stream?.getAudioTracks().length);
 }
 
 export function stopScreenCapture(stream: MediaStream | null): void {
@@ -133,6 +157,36 @@ export async function applyScreenSenderParams(
           await sender.setParameters(params);
         } catch {
           // Default sender parameters are still valid.
+        }
+      }
+    }),
+  );
+}
+
+/** Caps screen audio at 96 kbps; music still sounds acceptable in stereo. */
+export async function applyScreenAudioSenderParams(
+  peers: Record<string, PeerInfo>,
+  track: MediaStreamTrack | null,
+): Promise<void> {
+  if (!track) return;
+
+  await Promise.allSettled(
+    Object.values(peers).map(async (peer) => {
+      const connection = peer.connection;
+      if (!connection) return;
+
+      for (const sender of connection.getSenders()) {
+        if (sender.track !== track) continue;
+        try {
+          const params = sender.getParameters();
+          if (!params.encodings || params.encodings.length === 0) {
+            params.encodings = [{}];
+          }
+          const encoding = params.encodings[0];
+          if (encoding) encoding.maxBitrate = 96_000;
+          await sender.setParameters(params);
+        } catch {
+          // Default audio sender parameters are still valid.
         }
       }
     }),

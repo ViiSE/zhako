@@ -3,8 +3,10 @@ import {
   mapScreenError,
   startScreenCapture,
   stopScreenCapture,
+  streamHasAudio,
   type ScreenState,
 } from "../rtc/screen";
+import { remoteScreenAudio } from "../rtc/remote-screen-audio";
 import { ru } from "../i18n/ru";
 import { session } from "./session.svelte";
 
@@ -21,6 +23,8 @@ class ScreenStore {
   error = $state<string | null>(null);
   presenterId = $state<string | null>(null);
   hasAudio = $state(false);
+  volume = $state(80);
+  audioMuted = $state(false);
   selfStream = $state<MediaStream | null>(null);
   remotes = $state<Record<string, RemoteScreen>>({});
 
@@ -47,7 +51,7 @@ class ScreenStore {
   }
 
   /** Starts capture and shares it with every peer. Call from a click handler. */
-  async start(): Promise<boolean> {
+  async start(withAudio = false): Promise<boolean> {
     if (this.status !== "idle" || this.presenterId !== null) return false;
 
     this.status = "starting";
@@ -55,7 +59,7 @@ class ScreenStore {
 
     let stream: MediaStream;
     try {
-      stream = await startScreenCapture();
+      stream = await startScreenCapture(withAudio);
     } catch (error) {
       this.error = mapScreenError(error).message;
       this.status = "idle";
@@ -72,7 +76,7 @@ class ScreenStore {
 
     this.selfStream = stream;
     this.presenterId = session.userId;
-    this.hasAudio = false;
+    this.hasAudio = streamHasAudio(stream);
     this.status = "active";
 
     const videoTrack = stream.getVideoTracks()[0];
@@ -134,8 +138,13 @@ class ScreenStore {
       [userId]: { stream, hasAudio, active: true },
     };
 
+    if (hasAudio) remoteScreenAudio.attach(userId, stream);
+    else remoteScreenAudio.detach(userId);
+
     if (this.presenterId === null) {
       this.presenterId = userId;
+      this.hasAudio = hasAudio;
+    } else if (this.presenterId === userId) {
       this.hasAudio = hasAudio;
     }
   }
@@ -158,8 +167,13 @@ class ScreenStore {
       },
     };
 
+    if (state.hasAudio && previous?.stream) remoteScreenAudio.attach(userId, previous.stream);
+    else if (!state.hasAudio) remoteScreenAudio.detach(userId);
+
     if (this.presenterId === null) {
       this.presenterId = userId;
+      this.hasAudio = state.hasAudio;
+    } else if (this.presenterId === userId) {
       this.hasAudio = state.hasAudio;
     }
   }
@@ -172,11 +186,22 @@ class ScreenStore {
     delete next[userId];
     this.remotes = next;
 
+    remoteScreenAudio.detach(userId);
     if (remote.stream) stopScreenCapture(remote.stream);
     if (this.presenterId === userId) {
       this.presenterId = null;
       this.hasAudio = false;
     }
+  }
+
+  setVolume(percent: number): void {
+    this.volume = Math.min(100, Math.max(0, Math.round(percent)));
+    remoteScreenAudio.setVolume(this.volume);
+  }
+
+  setAudioMuted(muted: boolean): void {
+    this.audioMuted = muted;
+    remoteScreenAudio.setMuted(muted);
   }
 
   /** Drops all local state without touching the room. Used on leave. */
@@ -188,6 +213,7 @@ class ScreenStore {
     }
     for (const stream of streams) stopScreenCapture(stream);
 
+    remoteScreenAudio.stopAll();
     this.selfStream = null;
     this.remotes = {};
     this.presenterId = null;

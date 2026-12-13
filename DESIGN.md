@@ -389,6 +389,12 @@ Focus: `outline: 2px solid primary; outline-offset: 2px` — всегда, да�
 - Справа сверху — `Maximize2` / `Minimize2`; двойной клик по сцене делает то же.
   В native fullscreen сцена занимает весь viewport, видео — `object-contain`,
   управление остаётся видимым, Esc выходит.
+- Если в потоке есть звук — рядом с бейджем `Volume2` и «Со звуком». У зрителя
+  слева снизу — `Volume2`/`VolumeX` + range 0–100; это его локальная громкость,
+  не настройка ведущего. Свой preview всегда без звука.
+- Перед стартом — диалог 440px «Показ экрана»: checkbox «Поделиться системным
+  звуком» (off), hint включить «Демонстрация со звуком системы» в picker,
+  warning про эхо; Cancel — ghost, Start — primary.
 
 ### 4.10 Soundboard panel
 

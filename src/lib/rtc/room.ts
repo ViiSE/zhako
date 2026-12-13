@@ -11,9 +11,11 @@ import type { ChatWire } from "./chat";
 import { normalizeRoomCode, roomIdForCode } from "./code";
 import { presenceFrom, type RoomPresence } from "./presence";
 import {
+  applyScreenAudioSenderParams,
   applyScreenSenderParams,
   isScreenMetadata,
   screenMetadata,
+  streamHasAudio,
   type ScreenMetadata,
   type ScreenState,
 } from "./screen";
@@ -74,6 +76,7 @@ export type RoomHandlers = {
 export class ZhakoRoom {
   private presence: RoomPresence;
   private presenceQueue: Promise<void> = Promise.resolve();
+  private screenHasAudio = false;
 
   private constructor(
     private readonly room: Room,
@@ -157,7 +160,10 @@ export class ZhakoRoom {
           const activeScreen = screenMedia.current;
           if (activeScreen) {
             void room
-              .addStream(activeScreen, { target: userId, metadata: screenMetadata(false) })
+              .addStream(activeScreen, {
+                target: userId,
+                metadata: screenMetadata(streamHasAudio(activeScreen)),
+              })
               .then(() =>
                 applyScreenSenderParams(room.getPeers(), activeScreen.getVideoTracks()[0] ?? null),
               )
@@ -344,9 +350,11 @@ export class ZhakoRoom {
     if (previous && previous !== stream) this.room.removeStream(previous);
 
     this.screenMedia.current = stream;
-    await this.room.addStream(stream, { metadata: screenMetadata(false) });
-    await this.screenState.set({ active: true, hasAudio: false });
+    this.screenHasAudio = stream.getAudioTracks().length > 0;
+    await this.room.addStream(stream, { metadata: screenMetadata(this.screenHasAudio) });
+    await this.screenState.set({ active: true, hasAudio: this.screenHasAudio });
     await applyScreenSenderParams(this.room.getPeers(), stream.getVideoTracks()[0] ?? null);
+    await applyScreenAudioSenderParams(this.room.getPeers(), stream.getAudioTracks()[0] ?? null);
   }
 
   /** Adds a persistent audio stream used by the local soundboard. */
@@ -362,7 +370,10 @@ export class ZhakoRoom {
 
   /** Removes the screen stream and tells peers to drop the stage. */
   async removeScreenStream(stream: MediaStream): Promise<void> {
-    if (this.screenMedia.current === stream) this.screenMedia.current = null;
+    if (this.screenMedia.current === stream) {
+      this.screenMedia.current = null;
+      this.screenHasAudio = false;
+    }
     this.room.removeStream(stream);
     await this.screenState.set({ active: false, hasAudio: false });
   }
@@ -384,11 +395,15 @@ export class ZhakoRoom {
         peers.map((peer) =>
           this.room.addStream(activeScreen, {
             target: peer.userId,
-            metadata: screenMetadata(false),
+            metadata: screenMetadata(this.screenHasAudio),
           }),
         ),
       );
       await applyScreenSenderParams(this.room.getPeers(), activeScreen.getVideoTracks()[0] ?? null);
+      await applyScreenAudioSenderParams(
+        this.room.getPeers(),
+        activeScreen.getAudioTracks()[0] ?? null,
+      );
     }
 
     const activeSoundboard = this.soundboardMedia.current;

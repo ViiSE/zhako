@@ -1,6 +1,6 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-14. Этап: **0.3.0; SQLite-история, комнаты и общие имена, soundboard, аватарки, эмодзи/ссылки, вложения и IMG-полировка**.
+Обновлено: 2026-12-14. Этап: **0.4.0; SQLite-история, комнаты, soundboard, аватарки, вложения, IMG-полировка и звук при шаринге экрана**.
 
 ## Окружение
 
@@ -346,6 +346,25 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Runtime Chrome (9601/9602): GIF 30×30 отправлен и получен, pause дал `data:image/png`, reduced-motion стартовал на паузе.
 - `check` 0/0, **151 тест / 24 файла**, Prettier clean; release build успешен, JS 445.04 kB (gzip 149.10), CSS 37.75 kB (gzip 10.00).
 - Exe: **7 521 280 байт**, SHA256 `EA27F823FFFB3127AD3F6A35A7B73137F847AEBB35E9C0CCF8073C4D51692FE9`.
+
+## SS-0.2: системный звук в WebView2 (14.12.2026)
+
+- WebView2 158, Windows 11: `getDisplayMedia({video:true,audio:true})` открывает picker с вкладками «Окно» / «Весь экран» и переключателем «Демонстрация со звуком системы» (по умолчанию Off).
+- С включённым переключателем и `audio: {restrictOwnAudio:true, echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:2}` получен трек **System Audio**: `deviceId: loopbackWithoutChrome`, stereo 48 kHz, AEC/NS/AGC off, `restrictOwnAudio: true`.
+- Без `restrictOwnAudio`: `deviceId: loopback`, mono, AEC/NS/AGC on — в захват попадает и звук самого zhako (эхо).
+- `restrictOwnAudio: true` исключает аудио Chromium/WebView, включая голоса участников; звуки других приложений и уведомления остаются. Chrome — тот же Chromium; tab audio есть только в браузере, в WebView2 вкладок нет.
+- Решение: этап B делать с opt-in, подсказкой включить звук в picker и fallback video-only. Скриншот picker: `.artifacts/ss02-picker.png`.
+
+## SS-2: показ экрана со звуком (14.12.2026)
+
+- `startScreenCapture(withAudio)` использует `audio: {restrictOwnAudio:true, echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:2}`; video без звука — `audio:false`.
+- Audio входит в тот же screen-поток, metadata `hasAudio`; при late join/resync передаётся актуальный флаг. Пустой audio track не отправляется.
+- У зрителя отдельный `<audio>` (`remoteScreenAudio`), видео остаётся muted; громкость 0–100 и mute локальные для каждого зрителя, не влияют на ведущего.
+- UI: диалог «Показ экрана» с checkbox «Поделиться системным звуком» (off), hint про переключатель picker, warning про эхо; бейдж «Со звуком»; при отсутствии audio track — видео без ошибки и toast.
+- Opus: stereo, `maxBitrate=96 kbps`; DTX отдельно не форсировали.
+- Runtime Tauri 0.3.0 + Chrome: screen 1920×1080, audio track `remote audio` live, badge, volume 80→35, mute label, stop; video-only дал 0 audio tracks и без badge; late join C (3/8) получил видео + audio + badge.
+- Оговорка: в автоматическом тесте WebView2 использовался fake audio. Реальная слышимость системного звука требует ручной проверки с музыкой; `restrictOwnAudio` исключает голоса zhako, но не другие приложения/уведомления.
+- Exe: **7 522 816 байт**, SHA256 `F95C783CC505442105752BF3E66166432C14B86D3900BA19B9C4D6F11A35E952`; check 0/0, 151 тест.
 
 ## Известные проблемы и ограничения M3–M5
 

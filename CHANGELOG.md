@@ -2,6 +2,12 @@
 
 All notable changes to zhako are documented here.
 
+## [0.4.0] - 2026-12-14
+
+### Added
+
+- Screen sharing with optional system audio: `restrictOwnAudio`, stereo 48 kHz, metadata `hasAudio`, a separate per-viewer audio element with volume/mute, and a video-only fallback when the picker has no audio track.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

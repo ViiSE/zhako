@@ -26,6 +26,7 @@
   import PeerChip from "./PeerChip.svelte";
   import PeerTile from "./PeerTile.svelte";
   import ScreenStage from "./ScreenStage.svelte";
+  import ScreenShareDialog from "./ScreenShareDialog.svelte";
   import SettingsDialog from "./SettingsDialog.svelte";
   import StatsDialog from "./StatsDialog.svelte";
   import Toast from "./Toast.svelte";
@@ -42,6 +43,7 @@
 
   let ptt = $state(false);
   let settingsOpen = $state(false);
+  let shareDialogOpen = $state(false);
   let statsOpen = $state(false);
   let nameOpen = $state(false);
   let toast = $state<string | null>(null);
@@ -247,8 +249,13 @@
       return;
     }
     if (!screen.canStart) return;
-    const started = await screen.start();
-    if (started) toast = ru.screen.started;
+    shareDialogOpen = true;
+  }
+
+  async function startScreenShare(withAudio: boolean) {
+    const started = await screen.start(withAudio);
+    if (!started) return;
+    toast = withAudio && !screen.hasAudio ? ru.screen.audioUnavailable : ru.screen.started;
   }
 
   async function stopScreenShare() {
@@ -493,7 +500,12 @@
             stream={screen.presenterStream}
             presenterName={screenPresenter}
             self={screenSelf}
+            hasAudio={screen.hasAudio}
+            audioVolume={screen.volume}
+            audioMuted={screen.audioMuted}
             onstop={stopScreenShare}
+            onvolume={(value) => screen.setVolume(value)}
+            onmute={(muted) => screen.setAudioMuted(muted)}
           />
           <div
             class="flex h-14 shrink-0 gap-2 overflow-x-auto overflow-y-hidden"
@@ -562,6 +574,11 @@
     {chat.unread > 0 && !chat.open ? ru.chat.unread(chat.unread) : ""}
   </p>
 
+  <ScreenShareDialog
+    open={shareDialogOpen}
+    onclose={() => (shareDialogOpen = false)}
+    onstart={(withAudio) => void startScreenShare(withAudio)}
+  />
   <SettingsDialog
     open={settingsOpen}
     onclose={() => (settingsOpen = false)}
