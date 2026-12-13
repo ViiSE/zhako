@@ -511,17 +511,25 @@ Windows и не системные события ОС; отдельная ин�
 
 ## 14. Сквозные задачи
 
-- [ ] **X-01** Проверить, что звуки не конфликтуют с RNNoise/микрофоном:
+- [x] **X-01** Проверить, что звуки не конфликтуют с RNNoise/микрофоном:
   AudioContext для звуков не должен захватывать микрофон.
-- [ ] **X-02** Проверить, что screen-видео не попадает в `remoteAudio` и не
+- [x] **X-02** Проверить, что screen-видео не попадает в `remoteAudio` и не
   создаёт лишний `<audio>`.
-- [ ] **X-03** Проверить portable: история/звуки/аватарки рядом с exe; read-only
+- [x] **X-03** Проверить portable: история/звуки/аватарки рядом с exe; read-only
   fallback; перенос папки.
-- [ ] **X-04** Проверить 8 участников: чат + вложения + аватарки + screen,
+- [x] **X-04** Проверить 8 участников: чат + вложения + аватарки + screen,
   RAM/CPU.
-- [ ] **X-05** Обновить `docs/build-notes.md`, README, CHANGELOG, DESIGN.
-- [ ] **X-06** Финальная сборка ≤9 МБ; hash; Defender-FP заметка.
+- [x] **X-05** Обновить `docs/build-notes.md`, README, CHANGELOG, DESIGN.
+- [x] **X-06** Финальная сборка ≤9 МБ; hash; Defender-FP заметка.
 - [ ] **X-07** Коммит/тег только после ручного Gate.
+
+**Фактический статус X (14.12.2026):**
+- X-01: `sounds.ts` не вызывает `getUserMedia`/`createMediaStreamSource`; preview с патчем счётчика дал `getUserMedia=0`; soundboard использует только `createMediaStreamDestination`.
+- X-02: 8/8, screen 1920×1080, `readyState=4`, `paused=false`, `<audio>` в DOM = 0; screen идёт через `onScreenStream` → `screen`, микрофон через `onStream` → `remoteAudio`.
+- X-03: перенос exe + `zhako-settings.json` + `zhako-data` в `.artifacts/portable-x`: `app_paths` вернул новые пути, `portable:true`, имя/история/`document.title` сохранились. Read-only папка: `portable:false`, `dataDir=%APPDATA%\dev.zhako.desktop\data`.
+- X-04: 8 Chrome-профилей, комната `XQAB-CDEF-GHJK-MNPQ-RSTU`, 8/8; вложение 400×400 доставлено, лайтбокс, аватарка видна другим, screen 1080p. CPU ~23.46% от 24 логических ядер, RAM ~7176 МБ суммарно на 8 Chrome; Tauri-хост отдельно не входил.
+- X-06: exe **7 519 744 байта**, SHA256 `87C3DFBF2CB6063A21A9E581A5F2E08489BDF31991092047E612B1AC92384EC7`; MpCmdRun: `found no threats`.
+- X-07: коммит/тег делает пользователь после ручного Gate; автоматически не делалось.
 
 ## 15. Зависимости и порядок
 

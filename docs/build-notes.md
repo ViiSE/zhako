@@ -326,6 +326,16 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Exe: **7 519 744 байта**, SHA256 `87C3DFBF2CB6063A21A9E581A5F2E08489BDF31991092047E612B1AC92384EC7`; 150 тестов, check 0/0, Prettier/cargo fmt clean.
 - `check` 0/0, **150 тестов / 24 файла**, Prettier/cargo fmt clean.
 
+## X: финальный QA (14.12.2026)
+
+- X-01: звуковой движок не захватывает микрофон; в `sounds.ts` нет `getUserMedia`/`createMediaStreamSource`, preview при патче счётчика дал 0 вызовов. Soundboard использует только `createMediaStreamDestination`.
+- X-02: screen 1920×1080, `readyState=4`, `<audio>` в DOM 0; видео идёт в `screen`, микрофон — в `remoteAudio`.
+- X-03: portable-папка с exe/settings/`zhako-data`: `app_paths` вернул новые пути, `portable:true`, имя и история сохранились. Read-only: `portable:false`, fallback `%APPDATA%\dev.zhako.desktop`.
+- X-04: 8 Chrome-профилей, 8/8; чат + вложение 400×400 + аватарка + screen 1080p. CPU ~23.46% от 24 логических ядер, RAM ~7176 МБ на 8 Chrome (без Tauri-хоста). Это верхняя граница mesh; на реальных 8 машинах нагрузка распределена.
+- При 8 клиентах с одного IP один Nostr-релей ответил `rate-limited: too many events (120/60s)`; соединение уже было установлено, 8/8 сохранилось. Для реальных пользователей с разных IP это менее вероятно; refresh-подписки остаются страховкой.
+- X-06: exe **7 519 744 байта**, SHA256 `87C3DFBF2CB6063A21A9E581A5F2E08489BDF31991092047E612B1AC92384EC7`; `MpCmdRun -Scan -DisableRemediation` — `found no threats`.
+- X-07: коммит/тег — вручную пользователем после Gate.
+
 ## Известные проблемы и ограничения M3–M5
 
 1. **Микрофон в WebView2 требует одного клика.** Wry 0.58.2 без `permission_handler` оставляет нативный prompt WebView2; после «Разрешить» доступ сохраняется в user data dir. Бесшовный вариант — `on_permission_request` с `Allow` для `Microphone`, но это лишнее доверие без спроса.
