@@ -10,6 +10,7 @@
   import { audio } from "../stores/audio.svelte";
   import { chat } from "../stores/chat.svelte";
   import { screen } from "../stores/screen.svelte";
+  import { soundboard } from "../audio/soundboard.svelte";
   import { settings } from "../stores/settings.svelte";
   import { activeRoom } from "../rtc/connection";
   import { MAX_USERS } from "../rtc/room";
@@ -17,6 +18,7 @@
   import { EMPTY_STATS, startStatsSampler, type LinkStats } from "../rtc/stats";
   import { formatShortcut, ru } from "../i18n/ru";
   import ChatPanel from "./ChatPanel.svelte";
+  import SoundboardPanel from "./SoundboardPanel.svelte";
   import ControlBar from "./ControlBar.svelte";
   import IconButton from "./IconButton.svelte";
   import PeerChip from "./PeerChip.svelte";
@@ -32,6 +34,7 @@
   let settingsOpen = $state(false);
   let statsOpen = $state(false);
   let toast = $state<string | null>(null);
+  let soundboardOpen = $state(false);
   let stats = $state<LinkStats>(EMPTY_STATS);
   let pttWasMuted = false;
   let unregisterPtt: (() => Promise<void>) | null = null;
@@ -84,10 +87,11 @@
   );
   let screenStarting = $derived(screen.status === "starting");
 
+  let panelOpen = $derived(chat.open || soundboardOpen);
   let gridClass = $derived(
-    chat.open && count <= 2
+    panelOpen && count <= 2
       ? "mx-auto w-full max-w-[420px] grid-cols-1"
-      : chat.open
+      : panelOpen
         ? "grid-cols-2"
         : count <= 1
           ? "mx-auto w-full max-w-[420px] grid-cols-1"
@@ -210,6 +214,12 @@
     if (!screen.error) return;
     toast = screen.error;
     screen.clearError();
+  });
+
+  $effect(() => {
+    if (!soundboard.notice) return;
+    toast = soundboard.notice;
+    soundboard.clearNotice();
   });
 
   async function toggleScreenShare() {
@@ -442,6 +452,10 @@
     {#if chat.open}
       <ChatPanel onsend={sendChat} />
     {/if}
+
+    {#if soundboardOpen}
+      <SoundboardPanel open={soundboardOpen} onclose={() => (soundboardOpen = false)} />
+    {/if}
   </div>
 
   <ControlBar
@@ -456,6 +470,10 @@
     onpttend={endPtt}
     onscreenshare={toggleScreenShare}
     onstopscreen={stopScreenShare}
+    onsoundboard={() => {
+      chat.closePanel();
+      soundboardOpen = true;
+    }}
     onsettings={() => (settingsOpen = true)}
     {onleave}
   />

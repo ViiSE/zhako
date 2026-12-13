@@ -2,6 +2,15 @@
 
 All notable changes to zhako are documented here.
 
+## [Unreleased]
+
+### Added
+
+- Built-in notification sounds for chat messages, participants joining/leaving and screen sharing, using WebAudio (not Windows sounds).
+- Sound settings: master switch, volume, per-event toggles, chat-only-when-closed and preview buttons.
+- Custom per-event sounds: import a local audio file (up to 1 MB / 10 seconds), preview, replace and reset. Files stay in `zhako-data/sounds/` and are never sent to peers.
+- Local storage foundation: `app_paths`, bounded blob/sound storage and JSONL room history commands next to the portable exe.
+
 ## [0.2.1] - 2026-12-13
 
 ### Added

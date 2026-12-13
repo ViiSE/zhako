@@ -10,6 +10,7 @@
   import { formatShortcut, ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
   import NameInput from "./NameInput.svelte";
+  import SoundSettings from "./SoundSettings.svelte";
 
   let {
     open = false,
@@ -221,6 +222,8 @@
         </p>
       {/if}
     </div>
+
+    <SoundSettings />
 
     <div>
       <div class="mb-2 flex items-center justify-between">

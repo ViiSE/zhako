@@ -1,5 +1,14 @@
 <script lang="ts">
-  import { LogOut, Mic, MicOff, MonitorOff, MonitorUp, Radio, Settings } from "@lucide/svelte";
+  import {
+    AudioLines,
+    LogOut,
+    Mic,
+    MicOff,
+    MonitorOff,
+    MonitorUp,
+    Radio,
+    Settings,
+  } from "@lucide/svelte";
   import { ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
 
@@ -15,6 +24,7 @@
     onpttend,
     onscreenshare,
     onstopscreen,
+    onsoundboard,
     onsettings,
     onleave,
   }: {
@@ -29,6 +39,7 @@
     onpttend: () => void;
     onscreenshare: () => void;
     onstopscreen: () => void;
+    onsoundboard: () => void;
     onsettings: () => void;
     onleave: () => void;
   } = $props();
@@ -108,6 +119,10 @@
     {:else}
       <MonitorUp size={20} />
     {/if}
+  </IconButton>
+
+  <IconButton label={ru.soundboard.open} onclick={onsoundboard}>
+    <AudioLines size={20} />
   </IconButton>
 
   <div class="flex-1"></div>

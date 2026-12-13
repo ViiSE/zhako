@@ -17,6 +17,7 @@ import {
   type ScreenMetadata,
   type ScreenState,
 } from "./screen";
+import { isSoundboardMetadata, normalizeSoundboardEvent, type SoundboardEvent } from "./soundboard";
 
 export type { RoomPresence } from "./presence";
 
@@ -54,6 +55,8 @@ export type RoomHandlers = {
   onStream: (userId: string, stream: MediaStream) => void;
   onScreenStream: (userId: string, stream: MediaStream, metadata: ScreenMetadata) => void;
   onScreenState: (userId: string, state: ScreenState) => void;
+  onSoundboardStream: (userId: string, stream: MediaStream) => void;
+  onSoundboard: (userId: string, event: SoundboardEvent) => void;
   onPresence: (userId: string, presence: RoomPresence) => void;
   onChat: (userId: string, wire: ChatWire) => void;
   onError: (error: RoomError) => void;
@@ -73,9 +76,11 @@ export class ZhakoRoom {
     private readonly presenceState: UserState<RoomPresence>,
     private readonly chatAction: MessageAction<ChatWire>,
     private readonly screenState: UserState<ScreenState>,
+    private readonly soundboardAction: MessageAction<SoundboardEvent>,
     readonly selfId: string,
     private readonly media: { current: MediaStream },
     private readonly screenMedia: { current: MediaStream | null },
+    private readonly soundboardMedia: { current: MediaStream | null },
     presence: RoomPresence,
   ) {
     this.presence = presence;
@@ -118,12 +123,14 @@ export class ZhakoRoom {
     const initialPresence = presenceFrom({ muted: initialMuted, name: initialName });
     const presenceState = room.makeUserState<RoomPresence>("zhako-presence", initialPresence);
     const chatAction = room.makeAction<ChatWire>("zhako-chat");
+    const soundboardAction = room.makeAction<SoundboardEvent>("zhako-soundboard");
     const screenState = room.makeUserState<ScreenState>("zhako-screen", {
       active: false,
       hasAudio: false,
     });
     const media = { current: stream };
     const screenMedia: { current: MediaStream | null } = { current: null };
+    const soundboardMedia: { current: MediaStream | null } = { current: null };
 
     const unsubs: Array<() => void> = [
       room.onUserJoin(
@@ -139,6 +146,15 @@ export class ZhakoRoom {
               .then(() =>
                 applyScreenSenderParams(room.getPeers(), activeScreen.getVideoTracks()[0] ?? null),
               )
+              .catch(() => {});
+          }
+          const activeSoundboard = soundboardMedia.current;
+          if (activeSoundboard) {
+            void room
+              .addStream(activeSoundboard, {
+                target: userId,
+                metadata: { kind: "soundboard" },
+              })
               .catch(() => {});
           }
           handlers.onUserJoin(userId, presenceFrom(presenceState.get(userId)));
@@ -158,7 +174,9 @@ export class ZhakoRoom {
       room.onPeerStream(
         (remoteStream, { userId, metadata }) => {
           if (userId === self.userId) return;
-          if (isScreenMetadata(metadata)) {
+          if (isSoundboardMetadata(metadata)) {
+            handlers.onSoundboardStream(userId, remoteStream);
+          } else if (isScreenMetadata(metadata)) {
             handlers.onScreenStream(userId, remoteStream, metadata);
           } else {
             handlers.onStream(userId, remoteStream);
@@ -168,6 +186,11 @@ export class ZhakoRoom {
       ),
       chatAction.onMessage((wire, { userId }) => {
         if (userId !== self.userId) handlers.onChat(userId, wire);
+      }),
+      soundboardAction.onMessage((event, { userId }) => {
+        if (userId === self.userId) return;
+        const normalized = normalizeSoundboardEvent(event);
+        if (normalized) handlers.onSoundboard(userId, normalized);
       }),
       room.onError((error) => handlers.onError(error)),
       presenceState.onChange(
@@ -199,9 +222,11 @@ export class ZhakoRoom {
       presenceState,
       chatAction,
       screenState,
+      soundboardAction,
       self.userId,
       media,
       screenMedia,
+      soundboardMedia,
       initialPresence,
     );
   }
@@ -245,6 +270,17 @@ export class ZhakoRoom {
     await applyScreenSenderParams(this.room.getPeers(), stream.getVideoTracks()[0] ?? null);
   }
 
+  /** Adds a persistent audio stream used by the local soundboard. */
+  async addSoundboardStream(stream: MediaStream): Promise<void> {
+    this.soundboardMedia.current = stream;
+    await this.room.addStream(stream, { metadata: { kind: "soundboard" } });
+  }
+
+  /** Announces which local sound was played; the audio itself goes via stream. */
+  async sendSoundboardEvent(event: SoundboardEvent): Promise<void> {
+    await this.soundboardAction.send(event);
+  }
+
   /** Removes the screen stream and tells peers to drop the stage. */
   async removeScreenStream(stream: MediaStream): Promise<void> {
     if (this.screenMedia.current === stream) this.screenMedia.current = null;
@@ -274,6 +310,18 @@ export class ZhakoRoom {
         ),
       );
       await applyScreenSenderParams(this.room.getPeers(), activeScreen.getVideoTracks()[0] ?? null);
+    }
+
+    const activeSoundboard = this.soundboardMedia.current;
+    if (activeSoundboard) {
+      await Promise.allSettled(
+        peers.map((peer) =>
+          this.room.addStream(activeSoundboard, {
+            target: peer.userId,
+            metadata: { kind: "soundboard" },
+          }),
+        ),
+      );
     }
 
     await this.updatePresence({}).catch(() => {});

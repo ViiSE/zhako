@@ -41,15 +41,15 @@ describe("chat store", () => {
 
   it("rejects malformed incoming wires", () => {
     const store = createChatStore();
-    expect(store.receive({ id: "", at: 1, text: "x" }, "u2", "me")).toBe(false);
-    expect(store.receive(wire("m1", " \u0000 "), "u2", "me")).toBe(false);
+    expect(store.receive({ id: "", at: 1, text: "x" }, "u2", "me")).toBeNull();
+    expect(store.receive(wire("m1", " \u0000 "), "u2", "me")).toBeNull();
     expect(store.messages).toHaveLength(0);
   });
 
   it("ignores duplicate message ids", () => {
     const store = createChatStore();
-    expect(store.receive(wire("m1", "раз"), "u2", "me")).toBe(true);
-    expect(store.receive(wire("m1", "раз"), "u2", "me")).toBe(false);
+    expect(store.receive(wire("m1", "раз"), "u2", "me")).not.toBeNull();
+    expect(store.receive(wire("m1", "раз"), "u2", "me")).toBeNull();
     expect(store.messages).toHaveLength(1);
   });
 

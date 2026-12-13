@@ -61,13 +61,13 @@ export class ChatStore {
     return wire;
   }
 
-  /** Applies a validated message from another peer. */
-  receive(wire: unknown, userId: string, selfId: string): boolean {
-    if (!userId || !isValidChatWire(wire)) return false;
+  /** Applies a validated message and returns it, or null for invalid/duplicate. */
+  receive(wire: unknown, userId: string, selfId: string): ChatMessage | null {
+    if (!userId || !isValidChatWire(wire)) return null;
     const text = normalizeChatText(wire.text);
-    if (!text) return false;
+    if (!text) return null;
 
-    if (this.messages.some((message) => message.id === wire.id)) return false;
+    if (this.messages.some((message) => message.id === wire.id)) return null;
 
     const message: ChatMessage = {
       id: wire.id,
@@ -78,7 +78,7 @@ export class ChatStore {
     };
     this.append(message);
     if (!message.self && !this.open) this.unread += 1;
-    return true;
+    return message;
   }
 
   remove(id: string): void {

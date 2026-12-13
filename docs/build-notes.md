@@ -247,6 +247,17 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - **Проверки:** `npm run check` — 0/0; `npm test` — **67 тестов, 11 файлов**; `npm run fmt:check` и `cargo fmt --check` — clean. Новая зависимость не добавлялась.
 - **Сборка:** exe **5 552 640 байт** (SHA256 `92FBBB01…F271EF3`), JS 301.65 kB (gzip 106.23), CSS 28.26 kB (gzip 8.48).
 
+## Звуки и локальное хранилище (13.12.2026)
+
+- ST-01: Rust `app_paths`, `zhako-data/` рядом с portable exe (fallback AppData), команды blob/history/sound, лимиты 10 МБ на файл и 200 МБ на данные, атомарная запись, JSONL-история.
+- ST-02: настройки `schemaVersion: 2`; нормализация и миграция старых полей; секции `sounds`, `emoji`, `rooms`, `history`, `avatar`, `links`.
+- ST-03: один WebAudio `AudioContext`; cues chat/join/leave/screenStart/screenStop; throttle; custom `AudioBuffer`; unlock по gesture.
+- UI: секция «Звуки» в настройках — master switch, громкость, отдельные события, «Проверить», «Только когда чат закрыт», reset.
+- Триггеры: входящий чат только при закрытой панели; join/leave только для реально известных пиров; screen start/stop только при смене ведущего; initial replay подавляется окном 1.5 с до connect.
+- Проверки: `check` 0/0, **104 теста / 17 файлов**, Prettier и `cargo fmt` clean; release 0.2.1.
+- Exe: **5 589 504 байта**, SHA256 `566CF2822DE21ABD00C71DAE049EF5D17B111E4E99A93135FDE79E75DB09F20B`.
+- Ограничение: реальный аудиовыход в release не инструментировался (проверены policy-тесты, UI и persist); `SET-SND-06` (не играть при неактивном окне) не решён.
+
 ## Известные проблемы и ограничения M3–M5
 
 1. **Микрофон в WebView2 требует одного клика.** Wry 0.58.2 без `permission_handler` оставляет нативный prompt WebView2; после «Разрешить» доступ сохраняется в user data dir. Бесшовный вариант — `on_permission_request` с `Allow` для `Microphone`, но это лишнее доверие без спроса.

@@ -4,9 +4,13 @@
   import JoinScreen from "./lib/components/JoinScreen.svelte";
   import RoomScreen from "./lib/components/RoomScreen.svelte";
   import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from "./lib/room-code";
+  import { restoreCustomSounds } from "./lib/audio/custom-sounds";
+  import { sounds } from "./lib/audio/sounds";
   import { audio } from "./lib/stores/audio.svelte";
   import { chat } from "./lib/stores/chat.svelte";
   import { screen } from "./lib/stores/screen.svelte";
+  import { soundboard } from "./lib/audio/soundboard.svelte";
+  import { remoteSoundboard } from "./lib/rtc/remote-soundboard";
   import { settings } from "./lib/stores/settings.svelte";
   import { selfPeer, session } from "./lib/stores/session.svelte";
   import { activeRoom } from "./lib/rtc/connection";
@@ -28,6 +32,8 @@
   let discoveryTimer: ReturnType<typeof setInterval> | undefined;
   let lastPeerSeenAt = Date.now();
   let rejoinAttempts = 0;
+  let soundReadyAt = 0;
+  const joinedSoundPeers = new Set<string>();
   let unlistenLinks: (() => void) | null = null;
   let settingsRestored = $state(false);
   let settingsReady: Promise<void> = Promise.resolve();
@@ -147,13 +153,20 @@
   function makeRoomHandlers(): RoomHandlers {
     return {
       onUserJoin: (userId, presence) => {
+        const firstSighting = !joinedSoundPeers.has(userId);
+        if (firstSighting) joinedSoundPeers.add(userId);
         notePeerSeen();
         applyPresence(userId, presence);
+        if (firstSighting && Date.now() >= soundReadyAt) void sounds.play("join");
       },
       onUserLeave: (userId) => {
+        const known = session.peers.some((peer) => peer.userId === userId && !peer.isSelf);
+        joinedSoundPeers.delete(userId);
         remoteAudio.detach(userId);
+        remoteSoundboard.detach(userId);
         screen.detachRemote(userId);
         session.removePeer(userId);
+        if (known && session.state === "connected") void sounds.play("leave");
         if (remotePeerCount() === 0) lastPeerSeenAt = Date.now();
       },
       onStream: (userId, remoteStream) => {
@@ -166,16 +179,30 @@
         session.ensurePeer(userId);
         screen.attachRemote(userId, remoteStream, metadata.hasAudio);
       },
+      onSoundboardStream: (userId, remoteStream) => {
+        session.ensurePeer(userId);
+        remoteSoundboard.attach(userId, remoteStream);
+      },
+      onSoundboard: (userId, event) => {
+        const name = session.peers.find((peer) => peer.userId === userId)?.name ?? "Участник";
+        soundboard.notify(ru.soundboard.played(name, event.name));
+      },
       onScreenState: (userId, state) => {
+        const wasPresenter = screen.presenterId === userId;
         session.ensurePeer(userId);
         screen.setRemoteState(userId, state);
+        const isPresenter = screen.presenterId === userId;
+        if (session.state !== "connected") return;
+        if (state.active && !wasPresenter && isPresenter) void sounds.play("screenStart");
+        if (!state.active && wasPresenter) void sounds.play("screenStop");
       },
       onPresence: (userId, presence) => {
         applyPresence(userId, presence);
       },
       onChat: (userId, wire) => {
         session.ensurePeer(userId);
-        chat.receive(wire, userId, session.userId);
+        const message = chat.receive(wire, userId, session.userId);
+        if (message && !message.self) void sounds.play("chat", { panelOpen: chat.open });
       },
       onError: (roomError) => {
         const message = roomErrorMessage(roomError);
@@ -206,6 +233,7 @@
 
   onMount(() => {
     let disposed = false;
+    sounds.installUnlockHandlers();
 
     settingsReady = (async () => {
       await settings.init();
@@ -221,6 +249,13 @@
         });
       }
       settingsRestored = true;
+      void restoreCustomSounds()
+        .then((result) => {
+          if (result.failed > 0) {
+            console.warn("[zhako] custom sounds failed to load", result.failed);
+          }
+        })
+        .catch(() => {});
     })();
 
     void settingsReady
@@ -270,6 +305,8 @@
     stopDiscoveryTimer();
     chat.reset();
     screen.reset();
+    remoteSoundboard.stopAll();
+    soundboard.reset();
     session.fail(message);
     const room = activeRoom.current;
     activeRoom.current = null;
@@ -284,6 +321,8 @@
     if (!session.join(code)) return;
     chat.reset();
     screen.reset();
+    remoteSoundboard.stopAll();
+    soundboard.reset();
 
     const token = ++joinToken;
     try {
@@ -299,6 +338,10 @@
 
       const stream = audio.stream;
       if (!stream) throw new Error(audio.error ?? ru.errors.micUnknown);
+
+      // Existing peers are replayed during connect; suppress their join cues.
+      joinedSoundPeers.clear();
+      soundReadyAt = Date.now() + 1500;
 
       const connectPromise = ZhakoRoom.connect(
         code,
@@ -335,6 +378,12 @@
         return;
       }
 
+      try {
+        await room.addSoundboardStream(soundboard.ensureStream());
+      } catch {
+        // The board is optional; a failed track must not block the call.
+      }
+
       activeRoom.current = room;
       session.enter(room.selfId);
       session.addPeer(selfPeer(room.selfId, displayName));
@@ -366,6 +415,8 @@
     activeRoom.current = null;
     chat.reset();
     screen.reset();
+    remoteSoundboard.stopAll();
+    soundboard.reset();
     remoteAudio.stopAll();
     audio.stop();
     session.leave();
@@ -381,6 +432,8 @@
     activeRoom.current = null;
     chat.reset();
     screen.reset();
+    remoteSoundboard.stopAll();
+    soundboard.reset();
     remoteAudio.stopAll();
     audio.stop();
     void room?.leave().catch(() => {});

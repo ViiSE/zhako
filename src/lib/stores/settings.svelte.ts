@@ -2,32 +2,252 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { normalizeDisplayName } from "../rtc/name";
 import { DEFAULT_NOISE_MODE, normalizeNoiseMode, type NoiseMode } from "../rtc/noise";
+import { SOUND_CUES, type SoundCue } from "../audio/sound-policy";
 import { DEFAULT_PTT_SHORTCUT } from "../rtc/ptt-shortcut";
 
+export type CustomSoundRef = {
+  /** File name inside the sounds bucket, never an absolute path. */
+  path: string;
+  hash: string;
+  name: string;
+};
+
+export type UserSoundRef = {
+  path: string;
+  name: string;
+  hash: string;
+  size: number;
+  addedAt: number;
+};
+
+export type SoundSettings = {
+  enabled: boolean;
+  masterVolume: number;
+  chat: boolean;
+  join: boolean;
+  leave: boolean;
+  screenStart: boolean;
+  screenStop: boolean;
+  chatOnlyWhenClosed: boolean;
+  custom: Partial<Record<SoundCue, CustomSoundRef>>;
+};
+
+export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
+  enabled: true,
+  masterVolume: 70,
+  chat: true,
+  join: true,
+  leave: true,
+  screenStart: true,
+  screenStop: true,
+  chatOnlyWhenClosed: true,
+  custom: {},
+};
+
+export type RoomHistoryEntry = {
+  roomId: string;
+  code: string;
+  name: string;
+  lastJoinedAt: number;
+};
+
 export type SettingsValues = {
+  schemaVersion: number;
   inputId: string;
   outputId: string;
   pttShortcut: string;
   lastCode: string;
   noiseMode: NoiseMode;
   displayName: string;
+  sounds: SoundSettings;
+  emoji: { recent: string[] };
+  rooms: RoomHistoryEntry[];
+  history: { enabled: boolean; retentionDays: number };
+  avatar: { path: string; hash: string };
+  links: { openExternal: boolean };
+  soundboard: { sounds: UserSoundRef[] };
 };
 
 const DEFAULTS: SettingsValues = {
+  schemaVersion: 2,
   inputId: "",
   outputId: "",
   pttShortcut: DEFAULT_PTT_SHORTCUT,
   lastCode: "",
   noiseMode: DEFAULT_NOISE_MODE,
   displayName: "",
+  sounds: { ...DEFAULT_SOUND_SETTINGS },
+  emoji: { recent: [] },
+  rooms: [],
+  history: { enabled: true, retentionDays: 30 },
+  avatar: { path: "", hash: "" },
+  links: { openExternal: true },
+  soundboard: { sounds: [] },
 };
+
+function cloneDefaults(): SettingsValues {
+  return structuredClone(DEFAULTS);
+}
+
+function bool(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function volume(value: unknown, fallback: number): number {
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(100, Math.max(0, Math.round(parsed)));
+}
+
+const SAFE_SOUND_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function normalizeCustomSounds(value: unknown): Partial<Record<SoundCue, CustomSoundRef>> {
+  if (!value || typeof value !== "object") return {};
+  const saved = value as Record<string, unknown>;
+  const result: Partial<Record<SoundCue, CustomSoundRef>> = {};
+
+  for (const cue of SOUND_CUES) {
+    const ref = saved[cue];
+    if (!ref || typeof ref !== "object") continue;
+    const item = ref as Partial<CustomSoundRef>;
+    if (
+      typeof item.path !== "string" ||
+      !SAFE_SOUND_FILE.test(item.path) ||
+      item.path.includes("..") ||
+      typeof item.hash !== "string" ||
+      !item.hash ||
+      typeof item.name !== "string" ||
+      !item.name
+    ) {
+      continue;
+    }
+    result[cue] = { path: item.path, hash: item.hash, name: item.name };
+  }
+  return result;
+}
+
+const SAFE_USER_SOUND = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+export function normalizeUserSounds(value: unknown): UserSoundRef[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const result: UserSoundRef[] = [];
+
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const sound = entry as Partial<UserSoundRef>;
+    if (
+      typeof sound.path !== "string" ||
+      !SAFE_USER_SOUND.test(sound.path) ||
+      sound.path.includes("..") ||
+      typeof sound.name !== "string" ||
+      !sound.name.trim() ||
+      typeof sound.hash !== "string" ||
+      !sound.hash ||
+      typeof sound.size !== "number" ||
+      !Number.isFinite(sound.size) ||
+      sound.size <= 0 ||
+      typeof sound.addedAt !== "number" ||
+      !Number.isFinite(sound.addedAt)
+    ) {
+      continue;
+    }
+    if (seen.has(sound.hash)) continue;
+    seen.add(sound.hash);
+    result.push({
+      path: sound.path,
+      name: sound.name.trim().slice(0, 60),
+      hash: sound.hash,
+      size: sound.size,
+      addedAt: sound.addedAt,
+    });
+    if (result.length >= 50) break;
+  }
+  return result;
+}
+
+export function normalizeSoundSettings(value: unknown): SoundSettings {
+  const saved = value && typeof value === "object" ? (value as Partial<SoundSettings>) : {};
+  return {
+    enabled: bool(saved.enabled, DEFAULT_SOUND_SETTINGS.enabled),
+    masterVolume: volume(saved.masterVolume, DEFAULT_SOUND_SETTINGS.masterVolume),
+    chat: bool(saved.chat, DEFAULT_SOUND_SETTINGS.chat),
+    join: bool(saved.join, DEFAULT_SOUND_SETTINGS.join),
+    leave: bool(saved.leave, DEFAULT_SOUND_SETTINGS.leave),
+    screenStart: bool(saved.screenStart, DEFAULT_SOUND_SETTINGS.screenStart),
+    screenStop: bool(saved.screenStop, DEFAULT_SOUND_SETTINGS.screenStop),
+    chatOnlyWhenClosed: bool(saved.chatOnlyWhenClosed, DEFAULT_SOUND_SETTINGS.chatOnlyWhenClosed),
+    custom: normalizeCustomSounds(saved.custom),
+  };
+}
+
+export function normalizeRecentEmoji(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string" || !item || seen.has(item)) continue;
+    seen.add(item);
+    result.push(item);
+    if (result.length >= 32) break;
+  }
+  return result;
+}
+
+export function normalizeRooms(value: unknown): RoomHistoryEntry[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((entry): entry is RoomHistoryEntry => {
+      if (!entry || typeof entry !== "object") return false;
+      const room = entry as Partial<RoomHistoryEntry>;
+      return (
+        typeof room.roomId === "string" &&
+        typeof room.code === "string" &&
+        typeof room.name === "string" &&
+        typeof room.lastJoinedAt === "number"
+      );
+    })
+    .slice(0, 50);
+}
+
+/** Migrates a persisted (possibly old or corrupt) settings object. */
+export function normalizeSettingsValues(
+  saved: Partial<SettingsValues> | null | undefined,
+): SettingsValues {
+  const value = saved ?? {};
+  return {
+    ...cloneDefaults(),
+    ...value,
+    schemaVersion: 2,
+    noiseMode: normalizeNoiseMode(value.noiseMode),
+    displayName: normalizeDisplayName(value.displayName),
+    sounds: normalizeSoundSettings(value.sounds),
+    emoji: { recent: normalizeRecentEmoji(value.emoji?.recent) },
+    rooms: normalizeRooms(value.rooms),
+    history: {
+      enabled: bool(value.history?.enabled, DEFAULTS.history.enabled),
+      retentionDays: Math.min(
+        3650,
+        Math.max(1, Math.round(value.history?.retentionDays ?? DEFAULTS.history.retentionDays)),
+      ),
+    },
+    avatar: {
+      path: typeof value.avatar?.path === "string" ? value.avatar.path : "",
+      hash: typeof value.avatar?.hash === "string" ? value.avatar.hash : "",
+    },
+    links: { openExternal: bool(value.links?.openExternal, DEFAULTS.links.openExternal) },
+    soundboard: {
+      sounds: normalizeUserSounds((value.soundboard as { sounds?: unknown } | undefined)?.sounds),
+    },
+  };
+}
 
 const LOCAL_KEY = "zhako-settings-v1";
 
 type SettingsPath = { path: string; portable: boolean };
 
 class SettingsStore {
-  values = $state<SettingsValues>({ ...DEFAULTS });
+  values = $state<SettingsValues>(cloneDefaults());
   ready = $state(false);
   path = $state("");
   portable = $state(false);
@@ -48,12 +268,7 @@ class SettingsStore {
   }
 
   private normalizeValues(saved: Partial<SettingsValues> | null | undefined): SettingsValues {
-    return {
-      ...DEFAULTS,
-      ...(saved ?? {}),
-      noiseMode: normalizeNoiseMode(saved?.noiseMode),
-      displayName: normalizeDisplayName(saved?.displayName),
-    };
+    return normalizeSettingsValues(saved);
   }
 
   private async doInit(): Promise<void> {
@@ -88,24 +303,14 @@ class SettingsStore {
   }
 
   async update(patch: Partial<SettingsValues>): Promise<void> {
-    const next = { ...this.values, ...patch };
-    next.displayName = normalizeDisplayName(next.displayName);
-    if (
-      next.inputId === this.values.inputId &&
-      next.outputId === this.values.outputId &&
-      next.pttShortcut === this.values.pttShortcut &&
-      next.lastCode === this.values.lastCode &&
-      next.noiseMode === this.values.noiseMode &&
-      next.displayName === this.values.displayName
-    ) {
-      return;
-    }
+    const next = this.normalizeValues({ ...this.values, ...patch });
+    if (JSON.stringify(next) === JSON.stringify(this.values)) return;
     this.values = next;
     await this.persist();
   }
 
   async reset(): Promise<void> {
-    this.values = { ...DEFAULTS };
+    this.values = cloneDefaults();
     await this.persist();
   }
 
