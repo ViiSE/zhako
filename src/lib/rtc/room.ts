@@ -316,8 +316,23 @@ export class ZhakoRoom {
   }
 
   /** Sends an attachment packet built by `encodeAttachmentPacket`. */
-  async sendAttachment(packet: Uint8Array): Promise<void> {
-    await this.attachmentAction.send(packet);
+  async sendAttachment(
+    packet: Uint8Array,
+    onProgress?: (percent: number) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const peers = Object.values(this.getPeers());
+    if (peers.length === 0) {
+      onProgress?.(100);
+      return;
+    }
+    let completed = 0;
+    for (const peer of peers) {
+      if (signal?.aborted) throw new DOMException("aborted", "AbortError");
+      await this.attachmentAction.send(packet, { target: peer.userId });
+      completed += 1;
+      onProgress?.(Math.round((completed / peers.length) * 100));
+    }
   }
 
   /**

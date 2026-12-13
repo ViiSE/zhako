@@ -58,6 +58,8 @@ export class ChatStore {
   private sentAt: number[] = [];
   private rateTimer: ReturnType<typeof setTimeout> | null = null;
   private historySelfId = "";
+  private outgoingAttachments = new Map<string, Uint8Array>();
+  private attachmentControllers = new Map<string, AbortController>();
 
   toggle(): void {
     this.open = !this.open;
@@ -98,6 +100,8 @@ export class ChatStore {
       historical: false,
       attachmentUrl: attachment?.previewUrl ?? null,
       attachmentState: wire.attachment ? "ready" : undefined,
+      attachmentTransfer: wire.attachment ? "sending" : undefined,
+      attachmentProgress: wire.attachment ? 0 : undefined,
     };
     this.append(message);
     this.noteSent(wire.at);
@@ -326,9 +330,75 @@ export class ChatStore {
     }));
   }
 
+  beginAttachmentTransfer(id: string, packet: Uint8Array): AbortSignal {
+    this.outgoingAttachments.set(id, packet);
+    const controller = new AbortController();
+    this.attachmentControllers.set(id, controller);
+    this.updateAttachment(id, (message) => ({
+      ...message,
+      attachmentTransfer: "sending",
+      attachmentProgress: 0,
+    }));
+    return controller.signal;
+  }
+
+  retryAttachmentTransfer(id: string): { packet: Uint8Array; signal: AbortSignal } | null {
+    const packet = this.outgoingAttachments.get(id);
+    if (!packet) return null;
+    const controller = new AbortController();
+    this.attachmentControllers.set(id, controller);
+    this.updateAttachment(id, (message) => ({
+      ...message,
+      attachmentTransfer: "sending",
+      attachmentProgress: 0,
+    }));
+    return { packet, signal: controller.signal };
+  }
+
+  setAttachmentProgress(id: string, progress: number): void {
+    const value = Math.max(0, Math.min(100, Math.round(progress)));
+    this.updateAttachment(id, (message) =>
+      message.attachmentProgress === value ? message : { ...message, attachmentProgress: value },
+    );
+  }
+
+  completeAttachmentTransfer(id: string): void {
+    this.outgoingAttachments.delete(id);
+    this.attachmentControllers.delete(id);
+    this.updateAttachment(id, (message) => ({
+      ...message,
+      attachmentTransfer: undefined,
+      attachmentProgress: 100,
+    }));
+  }
+
+  failAttachmentTransfer(id: string): void {
+    this.attachmentControllers.delete(id);
+    this.updateAttachment(id, (message) => ({
+      ...message,
+      attachmentTransfer: "error",
+    }));
+  }
+
+  cancelAttachmentTransfer(id: string): void {
+    this.attachmentControllers.get(id)?.abort();
+    this.attachmentControllers.delete(id);
+    this.updateAttachment(id, (message) => ({
+      ...message,
+      attachmentTransfer: "canceled",
+    }));
+  }
+
+  clearAttachmentTransfer(id: string): void {
+    this.outgoingAttachments.delete(id);
+    this.attachmentControllers.get(id)?.abort();
+    this.attachmentControllers.delete(id);
+  }
+
   remove(id: string): void {
     const removed = this.messages.find((message) => message.id === id);
     if (removed?.attachmentUrl) URL.revokeObjectURL(removed.attachmentUrl);
+    this.clearAttachmentTransfer(id);
     this.messages = this.messages.filter((message) => message.id !== id);
   }
 
@@ -341,6 +411,9 @@ export class ChatStore {
   }
 
   reset(): void {
+    for (const controller of this.attachmentControllers.values()) controller.abort();
+    this.attachmentControllers.clear();
+    this.outgoingAttachments.clear();
     for (const message of this.messages) {
       if (message.attachmentUrl) URL.revokeObjectURL(message.attachmentUrl);
     }
@@ -368,6 +441,7 @@ export class ChatStore {
       next.length > CHAT_MAX_MESSAGES ? next.slice(next.length - CHAT_MAX_MESSAGES) : next;
     for (const dropped of next.slice(0, next.length - trimmed.length)) {
       if (dropped.attachmentUrl) URL.revokeObjectURL(dropped.attachmentUrl);
+      this.clearAttachmentTransfer(dropped.id);
     }
     this.messages = trimmed;
   }

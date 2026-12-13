@@ -18,6 +18,7 @@ export type ChatWire = {
 };
 
 export type AttachmentState = "loading" | "ready" | "error";
+export type AttachmentTransfer = "sending" | "error" | "canceled";
 
 export type ChatMessage = ChatWire & {
   userId: string;
@@ -26,6 +27,8 @@ export type ChatMessage = ChatWire & {
   historical?: boolean;
   attachmentUrl?: string | null;
   attachmentState?: AttachmentState;
+  attachmentTransfer?: AttachmentTransfer;
+  attachmentProgress?: number;
 };
 
 // C0/C1 controls except newline and tab. CR is normalized to LF before this

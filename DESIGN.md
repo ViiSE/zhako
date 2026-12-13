@@ -363,6 +363,10 @@ Focus: `outline: 2px solid primary; outline-offset: 2px` — всегда, да�
   загрузка — `Loader2`, ошибка — `danger` текстом.
 - Lightbox: `canvas/95` на весь экран, изображение `object-contain`, X/Esc/клик
   вне; без новых акцентов и теней.
+- Отправка вложения: тонкий progressbar под thumbnail, процент, «Отмена»;
+  при ошибке/отмене — текст и «Повторить» с `RotateCcw`.
+- GIF: кнопка Pause/Play в правом нижнем углу; пауза замораживает кадр.
+  При `prefers-reduced-motion: reduce` GIF стартует на паузе.
 
 - В composer — `Smile` слева от textarea; popover 296px, grid 8×N, поиск,
   недавние, `role="listbox"`; закрытие по Esc/клику вне.

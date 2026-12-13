@@ -20,6 +20,7 @@ All notable changes to zhako are documented here.
 - One-time JSONL → SQLite history migration with `.migrated` backups.
 - History keeps image attachments in `attachments/<sha256>` and restores them after restart; image pixel headers are checked before decode.
 - Image and GIF attachments in chat: one file up to 5 MB, PNG/JPEG/WebP/GIF magic-byte validation, static resize to WebP, thumbnail, loading/error states and fullscreen lightbox.
+- Attachment sending progress with cancel/retry; GIF pause/play and `prefers-reduced-motion` support.
 - Emoji picker in chat: local ~250 emoji, RU/EN search, recents, keyboard navigation.
 - Safe chat links: only `http`/`https`, rendered without HTML, opened in the system browser via the Tauri opener plugin.
 - Profile avatars: local PNG/JPEG/WebP upload, square crop to 128×128 WebP, live WebRTC broadcast and fallback to colored initials.

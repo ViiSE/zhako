@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createChatStore } from "./chat.svelte";
 import { CHAT_MAX_MESSAGES } from "../rtc/chat";
+import type { AttachmentMeta } from "../chat/attachment";
 
 function wire(id: string, text: string, at = 1_000) {
   return { id, at, text };
@@ -85,6 +86,43 @@ describe("chat store", () => {
     expect(sent).not.toBeNull();
     store.remove(sent!.id);
     expect(store.messages).toHaveLength(0);
+  });
+
+  it("tracks attachment progress, cancel and retry", () => {
+    const store = createChatStore();
+    const meta: AttachmentMeta = {
+      name: "a.png",
+      mime: "image/png",
+      size: 4,
+      width: 1,
+      height: 1,
+      sha256: "a".repeat(64),
+    };
+    const sent = store.send("", "me", {
+      meta,
+      previewUrl: "blob:preview",
+      bytes: new Uint8Array([1, 2, 3, 4]),
+    });
+    expect(sent).not.toBeNull();
+    expect(store.messages[0].attachmentTransfer).toBe("sending");
+
+    const packet = new Uint8Array([9, 9, 9]);
+    const signal = store.beginAttachmentTransfer(sent!.id, packet);
+    store.setAttachmentProgress(sent!.id, 55);
+    expect(store.messages[0].attachmentProgress).toBe(55);
+
+    store.cancelAttachmentTransfer(sent!.id);
+    expect(signal.aborted).toBe(true);
+    expect(store.messages[0].attachmentTransfer).toBe("canceled");
+
+    const retry = store.retryAttachmentTransfer(sent!.id);
+    expect(retry?.packet).toEqual(packet);
+    expect(store.messages[0].attachmentTransfer).toBe("sending");
+
+    store.completeAttachmentTransfer(sent!.id);
+    expect(store.messages[0].attachmentTransfer).toBeUndefined();
+    expect(store.messages[0].attachmentProgress).toBe(100);
+    expect(store.retryAttachmentTransfer(sent!.id)).toBeNull();
   });
 
   it("resets the whole session", () => {

@@ -336,6 +336,17 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - X-06: exe **7 519 744 байта**, SHA256 `87C3DFBF2CB6063A21A9E581A5F2E08489BDF31991092047E612B1AC92384EC7`; `MpCmdRun -Scan -DisableRemediation` — `found no threats`.
 - X-07: коммит/тег — вручную пользователем после Gate.
 
+## IMG-09/11: прогресс, отмена, GIF-пауза (14.12.2026)
+
+- `ChatMessage` хранит `attachmentTransfer` (`sending|error|canceled`) и `attachmentProgress`; `ChatStore` — исходящие пакеты и `AbortController` на сообщение.
+- `room.sendAttachment` отправляет каждому пиру отдельно, обновляет progress и проверяет `AbortSignal`; 0 пиров даёт 100%.
+- UI: progressbar + процент, «Отмена», при ошибке/отмене — «Повторить»; retry переиспользует сохранённые байты.
+- GIF: `GifImage` с Pause/Play; пауза замораживает текущий кадр через canvas в `data:image/png`, Play возвращает анимированный `<img>`.
+- `prefers-reduced-motion: reduce` ставит GIF на паузу при монтировании.
+- Runtime Chrome (9601/9602): GIF 30×30 отправлен и получен, pause дал `data:image/png`, reduced-motion стартовал на паузе.
+- `check` 0/0, **151 тест / 24 файла**, Prettier clean; release build успешен, JS 445.04 kB (gzip 149.10), CSS 37.75 kB (gzip 10.00).
+- Exe: **7 521 280 байт**, SHA256 `EA27F823FFFB3127AD3F6A35A7B73137F847AEBB35E9C0CCF8073C4D51692FE9`.
+
 ## Известные проблемы и ограничения M3–M5
 
 1. **Микрофон в WebView2 требует одного клика.** Wry 0.58.2 без `permission_handler` оставляет нативный prompt WebView2; после «Разрешить» доступ сохраняется в user data dir. Бесшовный вариант — `on_permission_request` с `Allow` для `Microphone`, но это лишнее доверие без спроса.

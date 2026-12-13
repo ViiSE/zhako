@@ -300,14 +300,46 @@
     }
 
     if (attachment) {
+      const packet = encodeAttachmentPacket(wire.id, attachment.bytes);
+      const signal = chat.beginAttachmentTransfer(wire.id, packet);
       try {
-        await room.sendAttachment(encodeAttachmentPacket(wire.id, attachment.bytes));
+        await transmitAttachment(wire.id, packet, signal);
       } catch {
-        chat.setAttachmentError(wire.id);
-        chat.failSend(ru.chat.attachmentSendFailed);
+        if (!signal.aborted) {
+          chat.failAttachmentTransfer(wire.id);
+          chat.failSend(ru.chat.attachmentSendFailed);
+        }
       }
     }
     return true;
+  }
+
+  async function transmitAttachment(
+    id: string,
+    packet: Uint8Array,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const room = activeRoom.current;
+    if (!room) throw new Error("room-closed");
+    await room.sendAttachment(
+      packet,
+      (progress) => chat.setAttachmentProgress(id, progress),
+      signal,
+    );
+    chat.completeAttachmentTransfer(id);
+  }
+
+  async function retryAttachment(id: string): Promise<void> {
+    const next = chat.retryAttachmentTransfer(id);
+    if (!next) return;
+    try {
+      await transmitAttachment(id, next.packet, next.signal);
+      chat.clearError();
+    } catch {
+      if (next.signal.aborted) return;
+      chat.failAttachmentTransfer(id);
+      chat.failSend(ru.chat.attachmentSendFailed);
+    }
   }
 
   function toggleMic() {
@@ -496,7 +528,7 @@
     </main>
 
     {#if chat.open}
-      <ChatPanel onsend={sendChat} />
+      <ChatPanel onsend={sendChat} onretry={retryAttachment} />
     {/if}
 
     {#if soundboardOpen}

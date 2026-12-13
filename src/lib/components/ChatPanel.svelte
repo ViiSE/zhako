@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { ImagePlus, Loader2, MessageCircle, Send, Smile, X } from "@lucide/svelte";
+  import { ImagePlus, Loader2, MessageCircle, RotateCcw, Send, Smile, X } from "@lucide/svelte";
   import { CHAT_MAX_LENGTH, type ChatMessage } from "../rtc/chat";
   import {
     ATTACHMENT_MAX_BYTES,
@@ -17,14 +17,17 @@
   import { ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
   import EmojiPicker from "./EmojiPicker.svelte";
+  import GifImage from "./GifImage.svelte";
   import LinkText from "./LinkText.svelte";
   import { insertEmoji, pushRecent } from "../chat/emoji";
   import type { EmojiEntry } from "../chat/emoji-data";
 
   let {
     onsend,
+    onretry,
   }: {
     onsend: (text: string, attachment?: PreparedAttachment) => Promise<boolean>;
+    onretry: (id: string) => void;
   } = $props();
 
   let draft = $state("");
@@ -33,7 +36,7 @@
   let preparing = $state(false);
   let sending = $state(false);
   let attachError = $state<string | null>(null);
-  let lightboxUrl = $state<string | null>(null);
+  let lightbox = $state<{ url: string; mime: string; name: string } | null>(null);
   let fileInput: HTMLInputElement | undefined;
   let listEl: HTMLDivElement | undefined;
   let inputEl: HTMLTextAreaElement | undefined;
@@ -51,8 +54,8 @@
 
     const onKeydown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
-      if (lightboxUrl) {
-        lightboxUrl = null;
+      if (lightbox) {
+        lightbox = null;
         event.preventDefault();
         return;
       }
@@ -242,8 +245,13 @@
     attachError = null;
   }
 
-  function openImage(url: string | null | undefined): void {
-    if (url) lightboxUrl = url;
+  function openImage(message: ChatMessage): void {
+    if (!message.attachmentUrl || !message.attachment) return;
+    lightbox = {
+      url: message.attachmentUrl,
+      mime: message.attachment.mime,
+      name: message.attachment.name,
+    };
   }
 
   function formatSize(bytes: number): string {
@@ -416,20 +424,31 @@
                   {/if}
                   {#if message.attachment}
                     {#if message.attachmentState === "ready" && message.attachmentUrl}
-                      <button
-                        type="button"
-                        class="block max-w-full p-1"
-                        onclick={() => openImage(message.attachmentUrl)}
-                        aria-label={message.attachment.name}
-                        title={message.attachment.name}
-                      >
-                        <img
-                          src={message.attachmentUrl}
-                          alt={message.attachment.name}
-                          loading="lazy"
-                          class="max-h-[220px] max-w-full rounded-[4px] object-contain"
-                        />
-                      </button>
+                      {#if message.attachment.mime === "image/gif"}
+                        <div class="p-1">
+                          <GifImage
+                            src={message.attachmentUrl}
+                            alt={message.attachment.name}
+                            imageClass="max-h-[220px] max-w-full rounded-[4px] object-contain"
+                            onopen={() => openImage(message)}
+                          />
+                        </div>
+                      {:else}
+                        <button
+                          type="button"
+                          class="block max-w-full p-1"
+                          onclick={() => openImage(message)}
+                          aria-label={message.attachment.name}
+                          title={message.attachment.name}
+                        >
+                          <img
+                            src={message.attachmentUrl}
+                            alt={message.attachment.name}
+                            loading="lazy"
+                            class="max-h-[220px] max-w-full rounded-[4px] object-contain"
+                          />
+                        </button>
+                      {/if}
                     {:else if message.attachmentState === "error"}
                       <p class="px-2.5 py-1.5 text-[11px] text-z-danger">
                         {ru.chat.attachmentError}
@@ -442,6 +461,50 @@
                         {ru.chat.attachmentLoading}
                       </p>
                     {/if}
+                  {/if}
+                  {#if message.self && message.attachmentTransfer}
+                    <div
+                      class="flex items-center gap-2 border-t border-z-hairline px-2.5 py-1.5 text-[10px]"
+                    >
+                      {#if message.attachmentTransfer === "sending"}
+                        <span
+                          class="h-1 flex-1 overflow-hidden rounded-full bg-z-surface-3"
+                          role="progressbar"
+                          aria-valuemin="0"
+                          aria-valuemax="100"
+                          aria-valuenow={message.attachmentProgress ?? 0}
+                        >
+                          <span
+                            class="block h-full bg-z-primary transition-[width] duration-150"
+                            style={`width:${message.attachmentProgress ?? 0}%`}
+                          ></span>
+                        </span>
+                        <span class="font-mono text-z-ink-tertiary">
+                          {message.attachmentProgress ?? 0}%
+                        </span>
+                        <button
+                          type="button"
+                          class="text-z-ink-subtle transition-colors hover:text-z-ink"
+                          onclick={() => chat.cancelAttachmentTransfer(message.id)}
+                        >
+                          {ru.chat.attachCancel}
+                        </button>
+                      {:else}
+                        <span class="flex-1 text-z-danger">
+                          {message.attachmentTransfer === "canceled"
+                            ? ru.chat.attachCanceled
+                            : ru.chat.attachmentSendFailed}
+                        </span>
+                        <button
+                          type="button"
+                          class="flex items-center gap-1 text-z-ink-subtle transition-colors hover:text-z-ink"
+                          onclick={() => onretry(message.id)}
+                        >
+                          <RotateCcw size={11} />
+                          {ru.chat.attachRetry}
+                        </button>
+                      {/if}
+                    </div>
                   {/if}
                 </div>
               </div>
@@ -559,7 +622,7 @@
     <p class="mt-1.5 text-[10px] leading-[1.4] text-z-ink-tertiary">{ru.chat.hint}</p>
   </div>
 
-  {#if lightboxUrl}
+  {#if lightbox}
     <div
       class="fixed inset-0 z-50 flex items-center justify-center bg-z-canvas/95 p-6"
       role="dialog"
@@ -571,17 +634,31 @@
         type="button"
         class="absolute inset-0 cursor-default"
         aria-label={ru.chat.lightboxClose}
-        onclick={() => (lightboxUrl = null)}
+        onclick={() => (lightbox = null)}
       ></button>
       <button
         type="button"
         class="absolute right-4 top-4 z-20 grid h-9 w-9 place-items-center rounded-full bg-z-surface-2 text-z-ink ring-1 ring-z-hairline-strong transition-colors duration-[120ms] hover:bg-z-surface-3"
         aria-label={ru.chat.lightboxClose}
-        onclick={() => (lightboxUrl = null)}
+        onclick={() => (lightbox = null)}
       >
         <X size={18} />
       </button>
-      <img src={lightboxUrl} alt="" class="relative z-10 max-h-full max-w-full object-contain" />
+      {#if lightbox.mime === "image/gif"}
+        <div class="relative z-10 max-h-full max-w-full">
+          <GifImage
+            src={lightbox.url}
+            alt={lightbox.name}
+            imageClass="max-h-full max-w-full object-contain"
+          />
+        </div>
+      {:else}
+        <img
+          src={lightbox.url}
+          alt={lightbox.name}
+          class="relative z-10 max-h-full max-w-full object-contain"
+        />
+      {/if}
     </div>
   {/if}
 </aside>

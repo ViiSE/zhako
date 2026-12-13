@@ -181,12 +181,13 @@ code points, grid 8, стрелки/Enter/Esc, `role="listbox"`/`option`. Пок
 
 ### UI
 
-- [ ] **IMG-09** Превью в composer до отправки, прогресс, отмена, повтор.
-  Превью и отправка есть; прогресса, отмены и retry нет.
+- [x] **IMG-09** Превью в composer до отправки, прогресс, отмена, повтор.
+  Превью, progress, отмена и retry реализованы; state machine покрыт unit-тестом.
 - [x] **IMG-10** Пузырь: thumbnail с `loading="lazy"`, alt = имя файла,
   клик — lightbox на весь экран, Esc/клик вне.
-- [ ] **IMG-11** GIF: autoplay, пауза по клику; `prefers-reduced-motion` —
-  показывать первый кадр/паузу.
+- [x] **IMG-11** GIF: autoplay, пауза по клику; `prefers-reduced-motion` —
+  показывать первый кадр/паузу. Проверено: pause даёт `data:image/png`,
+  reduced-motion стартует на паузе.
 - [x] **IMG-12** Blob URL lifecycle: revoke при удалении сообщения, выходе,
   очистке истории; не течь.
 - [x] **IMG-13** История: сохранять blob в `attachments/<sha256>` и ссылаться
@@ -195,7 +196,7 @@ code points, grid 8, стрелки/Enter/Esc, `role="listbox"`/`option`. Пок
 - [x] **IMG-14** Тесты: чанки, hash mismatch, oversized, GIF, paste, drag-drop,
   revoke.
 
-**Фактический статус IMG (13.12.2026):** работает одно вложение до 5 МБ:
+**Фактический статус IMG (14.12.2026):** работает одно вложение до 5 МБ:
 PNG/JPEG/WebP/GIF, sniff magic bytes, лимит 40 МП, статические ресайзятся
 до 1920 px и перекодируются в WebP, GIF идёт байт-в-байт. Дескриптор
 передаётся в `ChatWire.attachment`, байты — отдельным бинарным
@@ -205,9 +206,10 @@ UI: ImagePlus, paste, drag/drop, превью, thumbnail, loading/error,
 lightbox (Esc/клик вне). Проверено на двух Chrome: PNG 400×400, PNG 133 КБ,
 GIF 30×30; lightbox. IMG-13 реализован: вложения сохраняются в историю и
 гидрируются после restart. Decompression-bomb защита добавлена через разбор
-заголовков до decode. Не сделано: прогресс/отмена/retry, пауза GIF и
-`prefers-reduced-motion`, лимит одновременных загрузок. 142 теста.
-Exe 0.2.1: **5 758 976 байт**, SHA256 `C32F3CA1085942C47A5FE1F3A2816E9A94D6A0E591B28DCA575D62B2C1A74654`. Drag/drop работает на всей панели чата (synthetic drop 64×64); для Explorer-файлов окно использует `"dragDropEnabled": false`.
+заголовков до decode. Сделано: прогресс/отмена/retry отправки, пауза GIF и
+`prefers-reduced-motion`. Осталось: лимит одновременных загрузок и
+runtime-проверка отмены на медленном канале. 151 тест.
+Exe 0.2.1: **7 521 280 байт**, SHA256 `EA27F823FFFB3127AD3F6A35A7B73137F847AEBB35E9C0CCF8073C4D51692FE9`. Drag/drop работает на всей панели чата (synthetic drop 64×64); для Explorer-файлов окно использует `"dragDropEnabled": false`.
 
 ## 6. Feature 5 — аватарка пользователя
 
@@ -389,7 +391,7 @@ retention; очистка комнаты и полная очистка с по�
 JSONL, «Очистить всё» очищает attachments. 142 теста, check 0/0. Ограничения:
 браузерный fallback — localStorage (не IndexedDB, HIS-08); orphan-вложения при
 trim/clear room не чистятся (HIS-05); размер истории в UI не считается (HIS-06);
-GIF-пауза/reduced-motion (IMG-11) и progress/retry отправки не сделаны.
+GIF-пауза/reduced-motion (IMG-11) и progress/retry (IMG-09) реализованы позже; см. фактический статус IMG выше. Этот раздел предшествует переходу на SQLite (HIS-10).
 
 ### HIS-10 — SQLite-хранилище истории (решение 14.12.2026)
 
