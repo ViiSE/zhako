@@ -4,6 +4,7 @@
   import { getRelaySockets } from "trystero";
   import { activeRoom } from "../rtc/connection";
   import { audio } from "../stores/audio.svelte";
+  import { screen } from "../stores/screen.svelte";
   import { session } from "../stores/session.svelte";
   import { roomIdForCode } from "../rtc/code";
   import { avatarColor } from "../rtc/avatar";
@@ -154,10 +155,92 @@
       selfId: session.userId ?? null,
       peers: peerRows,
       relays: relayStatus(),
+      screen: await collectScreenInfo(),
       devices: {
         input: audio.selectedInputId || null,
         output: audio.selectedOutputId || null,
       },
+    };
+  }
+
+  async function measureTrack(track: MediaStreamTrack): Promise<{
+    rms: number;
+    peak: number;
+    dbfs: number;
+  } | null> {
+    if (track.readyState !== "live") return null;
+    let context: AudioContext | null = null;
+    try {
+      context = new AudioContext({ sampleRate: 48000 });
+      const source = context.createMediaStreamSource(new MediaStream([track]));
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 2048;
+      source.connect(analyser);
+      await context.resume();
+      const buffer = new Float32Array(analyser.fftSize);
+      let sum = 0;
+      let peak = 0;
+      let frames = 0;
+      for (let i = 0; i < 5; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        analyser.getFloatTimeDomainData(buffer);
+        for (const sample of buffer) {
+          sum += sample * sample;
+          peak = Math.max(peak, Math.abs(sample));
+        }
+        frames += buffer.length;
+      }
+      const rms = Math.sqrt(sum / Math.max(1, frames));
+      return {
+        rms: Number(rms.toFixed(6)),
+        peak: Number(peak.toFixed(6)),
+        dbfs: Number((20 * Math.log10(Math.max(rms, 1e-9))).toFixed(1)),
+      };
+    } catch {
+      return null;
+    } finally {
+      void context?.close().catch(() => {});
+    }
+  }
+
+  async function collectScreenInfo() {
+    const stream = screen.presenterStream;
+    const track = stream?.getAudioTracks()[0] ?? null;
+    return {
+      active: screen.active,
+      presenter: screen.isSelfPresenter ? "self" : screen.presenterId ? "remote" : null,
+      hasAudio: screen.hasAudio,
+      volume: screen.volume,
+      audioMuted: screen.audioMuted,
+      audioTracks: stream?.getAudioTracks().length ?? 0,
+      videoTracks: stream?.getVideoTracks().length ?? 0,
+      track: track
+        ? {
+            label: track.label,
+            enabled: track.enabled,
+            muted: track.muted,
+            readyState: track.readyState,
+            settings: track.getSettings(),
+          }
+        : null,
+      level: track ? await measureTrack(track) : null,
+    };
+  }
+
+  async function buildScreenDiagnostics() {
+    let version = "dev";
+    try {
+      version = await getVersion();
+    } catch {
+      // browser/dev without Tauri
+    }
+    return {
+      app: "zhako",
+      version,
+      at: new Date().toISOString(),
+      roomId: session.roomCode ? roomIdForCode(session.roomCode) : null,
+      selfId: session.userId ?? null,
+      screen: await collectScreenInfo(),
     };
   }
 
@@ -180,6 +263,17 @@
   async function copyDiagnostics() {
     try {
       await copyText(JSON.stringify(await buildDiagnostics(), null, 2));
+      copyState = "copied";
+    } catch {
+      copyState = "error";
+    }
+    if (copyTimer) clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => (copyState = "idle"), 2500);
+  }
+
+  async function copyScreenDiagnostics() {
+    try {
+      await copyText(JSON.stringify(await buildScreenDiagnostics(), null, 2));
       copyState = "copied";
     } catch {
       copyState = "error";
@@ -281,13 +375,20 @@
   </div>
 
   <footer class="flex items-center justify-between gap-3 border-t border-z-hairline px-5 py-3">
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center gap-2">
       <button
         type="button"
         onclick={copyDiagnostics}
-        class="h-9 rounded-z-md border border-z-hairline bg-z-surface-1 px-3.5 text-[14px] font-medium text-z-ink transition-colors duration-[120ms] hover:bg-z-surface-2"
+        class="h-9 rounded-z-md border border-z-hairline bg-z-surface-1 px-3 text-[13px] font-medium text-z-ink transition-colors duration-[120ms] hover:bg-z-surface-2"
       >
         {ru.stats.copyDiagnostics}
+      </button>
+      <button
+        type="button"
+        onclick={copyScreenDiagnostics}
+        class="h-9 rounded-z-md border border-z-hairline bg-z-surface-1 px-3 text-[13px] font-medium text-z-ink transition-colors duration-[120ms] hover:bg-z-surface-2"
+      >
+        {ru.stats.screenDiagnostics}
       </button>
       <span class="text-[11px] text-z-ink-tertiary" aria-live="polite">
         {copyState === "copied"

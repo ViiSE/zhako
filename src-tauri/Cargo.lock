@@ -5041,7 +5041,7 @@ dependencies = [
 
 [[package]]
 name = "zhako"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "rusqlite",
  "serde",

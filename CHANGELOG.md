@@ -2,6 +2,12 @@
 
 All notable changes to zhako are documented here.
 
+## [0.4.1] - 2026-12-14
+
+### Added
+
+- Screen diagnostics in Stats: `active`, `presenter`, `hasAudio`, `volume`, `audioMuted`, track `label/enabled/muted/readyState/settings` (`deviceId`, `restrictOwnAudio`, sample rate/channels), plus RMS/peak/dBFS. Verified with an active share and with no share.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added

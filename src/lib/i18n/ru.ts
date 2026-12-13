@@ -7,7 +7,7 @@ export const ru = {
   app: {
     name: "zhako",
     tagline: "P2P · соединение напрямую",
-    version: "zhako 0.4.0",
+    version: "zhako 0.4.1",
   },
   join: {
     title: "Войти в комнату",
@@ -318,6 +318,7 @@ export const ru = {
     updated: "Обновляется каждые 2 секунды по данным RTCPeerConnection.",
     noValue: "—",
     copyDiagnostics: "Скопировать диагностику",
+    screenDiagnostics: "Диагностика экрана",
     copied: "Диагностика скопирована",
     copyFailed: "Не удалось скопировать",
     quality: {

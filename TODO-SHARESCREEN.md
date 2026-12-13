@@ -329,6 +329,14 @@ audio track live, бейдж/громкость/mute, stop, video-only fallback,
 Эхо-петля ограничена `restrictOwnAudio` (голоса zhako исключены), но звуки
 других приложений/уведомления попадают; наушники рекомендуются.
 
+**Диагностика экрана (14.12.2026):** в StatsDialog добавлена кнопка
+«Диагностика экрана». JSON содержит `active/presenter/hasAudio/volume/audioMuted`,
+для audio/video track — `label/enabled/muted/readyState/settings` и RMS/peak/dBFS.
+Проверено в Chrome: при активном показе `active:true`, track `Fake audio`,
+`deviceId:"default"`, `restrictOwnAudio:true`, `rms ~0.215`; без показа
+`active:false`, `track:null`. В release exe — exe 7 523 328 байт,
+SHA256 `C4323E859A6A977624615FB3572AE5C5B30BAB52575FA913637A328EDD251D1F`.
+
 ### SS-3 — полировка (после MVP)
 
 - [ ] **SS-3.1** Выбор 720p/15 vs 1080p/15 в настройках или авто по размеру окна.

@@ -1,6 +1,6 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-14. Этап: **0.4.0; SQLite-история, комнаты, soundboard, аватарки, вложения, IMG-полировка и звук при шаринге экрана**.
+Обновлено: 2026-12-14. Этап: **0.4.1; SQLite-история, комнаты, soundboard, аватарки, вложения, IMG-полировка, звук при шаринге экрана и диагностика экрана**.
 
 ## Окружение
 
@@ -364,7 +364,8 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Opus: stereo, `maxBitrate=96 kbps`; DTX отдельно не форсировали.
 - Runtime Tauri 0.3.0 + Chrome: screen 1920×1080, audio track `remote audio` live, badge, volume 80→35, mute label, stop; video-only дал 0 audio tracks и без badge; late join C (3/8) получил видео + audio + badge.
 - Оговорка: в автоматическом тесте WebView2 использовался fake audio. Реальная слышимость системного звука требует ручной проверки с музыкой; `restrictOwnAudio` исключает голоса zhako, но не другие приложения/уведомления.
-- Exe: **7 522 816 байт**, SHA256 `F04B75B4BC4FBB7D4B0B3CF26EBB7B1EAA45831C70710CC33F5BD9B7EFB294EC`; check 0/0, 151 тест, Prettier/cargo fmt clean.
+- Exe: **7 523 328 байт**, SHA256 `C4323E859A6A977624615FB3572AE5C5B30BAB52575FA913637A328EDD251D1F`; check 0/0, 151 тест, Prettier/cargo fmt clean.
+- Диагностика экрана: кнопка в StatsDialog копирует JSON с `active/presenter/hasAudio/volume/audioMuted`, полями audio/video track (`label/deviceId/restrictOwnAudio/readyState/muted`) и RMS/peak/dBFS. Проверено в Chrome: активный показ даёт `active:true` и `rms ~0.215`, без показа — `active:false`, `track:null`.
 
 ## Известные проблемы и ограничения M3–M5
 
