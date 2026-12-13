@@ -364,7 +364,7 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Opus: stereo, `maxBitrate=96 kbps`; DTX отдельно не форсировали.
 - Runtime Tauri 0.3.0 + Chrome: screen 1920×1080, audio track `remote audio` live, badge, volume 80→35, mute label, stop; video-only дал 0 audio tracks и без badge; late join C (3/8) получил видео + audio + badge.
 - Оговорка: в автоматическом тесте WebView2 использовался fake audio. Реальная слышимость системного звука требует ручной проверки с музыкой; `restrictOwnAudio` исключает голоса zhako, но не другие приложения/уведомления.
-- Exe: **7 522 816 байт**, SHA256 `F95C783CC505442105752BF3E66166432C14B86D3900BA19B9C4D6F11A35E952`; check 0/0, 151 тест.
+- Exe: **7 522 816 байт**, SHA256 `F04B75B4BC4FBB7D4B0B3CF26EBB7B1EAA45831C70710CC33F5BD9B7EFB294EC`; check 0/0, 151 тест, Prettier/cargo fmt clean.
 
 ## Известные проблемы и ограничения M3–M5
 

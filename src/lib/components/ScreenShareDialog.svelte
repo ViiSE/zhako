@@ -75,7 +75,9 @@
     </label>
 
     {#if withAudio}
-      <p class="rounded-z-md border border-z-warning/30 bg-z-warning/10 px-3 py-2 text-[11px] leading-[1.4] text-z-warning">
+      <p
+        class="rounded-z-md border border-z-warning/30 bg-z-warning/10 px-3 py-2 text-[11px] leading-[1.4] text-z-warning"
+      >
         {ru.screen.shareAudioEcho}
       </p>
     {/if}
