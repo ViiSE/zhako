@@ -9,6 +9,7 @@
   import { acceleratorFromEvent } from "../rtc/shortcut";
   import { formatShortcut, ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
+  import AvatarSettings from "./AvatarSettings.svelte";
   import NameInput from "./NameInput.svelte";
   import SoundSettings from "./SoundSettings.svelte";
 
@@ -154,6 +155,8 @@
 
   <div class="space-y-5 p-5">
     <NameInput id="settings-name" />
+
+    <AvatarSettings />
 
     <div>
       <label for="settings-mic" class="mb-2 block text-[12px] tracking-[0.1px] text-z-ink-muted">

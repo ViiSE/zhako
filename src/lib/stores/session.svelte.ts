@@ -11,6 +11,8 @@ export type Peer = {
   muted: boolean;
   lost: boolean;
   isSelf?: boolean;
+  avatar?: string | null;
+  avatarVersion?: string;
 };
 
 export function peerFromUserId(userId: string, displayName = ""): Peer {

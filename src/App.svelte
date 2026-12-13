@@ -12,6 +12,7 @@
   import { soundboard } from "./lib/audio/soundboard.svelte";
   import { remoteSoundboard } from "./lib/rtc/remote-soundboard";
   import { settings } from "./lib/stores/settings.svelte";
+  import { profile } from "./lib/stores/profile.svelte";
   import { selfPeer, session } from "./lib/stores/session.svelte";
   import { activeRoom } from "./lib/rtc/connection";
   import { remoteAudio } from "./lib/rtc/remote-audio";
@@ -37,6 +38,7 @@
   let unlistenLinks: (() => void) | null = null;
   let settingsRestored = $state(false);
   let settingsReady: Promise<void> = Promise.resolve();
+  let sentAvatarVersion: string | null = null;
 
   function stopPresenceTimer(): void {
     if (presenceTimer) clearInterval(presenceTimer);
@@ -147,7 +149,12 @@
   function applyPresence(userId: string, presence: RoomPresence): void {
     const { name, initials } = peerNameFor(userId, presence.name);
     session.ensurePeer(userId, presence.name);
-    session.updatePeer(userId, { name, initials, muted: presence.muted });
+    session.updatePeer(userId, {
+      name,
+      initials,
+      muted: presence.muted,
+      avatarVersion: presence.avatarVersion ?? "",
+    });
   }
 
   function makeRoomHandlers(): RoomHandlers {
@@ -157,6 +164,8 @@
         if (firstSighting) joinedSoundPeers.add(userId);
         notePeerSeen();
         applyPresence(userId, presence);
+        const wire = profile.wire();
+        if (wire) void activeRoom.current?.sendAvatar(wire, userId).catch(() => {});
         if (firstSighting && Date.now() >= soundReadyAt) void sounds.play("join");
       },
       onUserLeave: (userId) => {
@@ -195,6 +204,13 @@
         if (session.state !== "connected") return;
         if (state.active && !wasPresenter && isPresenter) void sounds.play("screenStart");
         if (!state.active && wasPresenter) void sounds.play("screenStop");
+      },
+      onAvatar: (userId, wire) => {
+        session.ensurePeer(userId);
+        session.updatePeer(userId, {
+          avatar: wire.data || null,
+          avatarVersion: wire.version,
+        });
       },
       onPresence: (userId, presence) => {
         applyPresence(userId, presence);
@@ -243,6 +259,8 @@
       audio.selectedInputId = settings.values.inputId;
       audio.selectedOutputId = settings.values.outputId;
       audio.noiseMode = settings.values.noiseMode;
+      await profile.init();
+      if (disposed) return;
       soundboard.setVolume(settings.values.soundboard.volume);
       remoteSoundboard.setVolume(settings.values.soundboard.volume);
       if (settings.values.outputId) {
@@ -300,9 +318,30 @@
     });
   });
 
+  // Broadcast avatar changes to the current room.
+  $effect(() => {
+    const version = profile.hash;
+    if (!profile.ready || version === sentAvatarVersion) return;
+    const room = activeRoom.current;
+    if (!room || session.state !== "connected") return;
+    sentAvatarVersion = version;
+    const self = session.peers.find((peer) => peer.isSelf);
+    if (self) {
+      session.updatePeer(self.userId, { avatar: profile.dataUrl, avatarVersion: version });
+    }
+    const wire = profile.wire();
+    void room.setAvatarVersion(version).catch(() => {});
+    if (wire) {
+      void room.sendAvatar(wire).catch(() => {});
+    } else {
+      void room.sendAvatar({ version: "", data: "" }).catch(() => {});
+    }
+  });
+
   /** A full room rejects late joiners after connect resolves; leave cleanly. */
   function handleRoomFull(message: string): void {
     joinToken += 1;
+    sentAvatarVersion = null;
     stopPresenceTimer();
     stopDiscoveryTimer();
     chat.reset();
@@ -388,7 +427,16 @@
 
       activeRoom.current = room;
       session.enter(room.selfId);
-      session.addPeer(selfPeer(room.selfId, displayName));
+      const me = selfPeer(room.selfId, displayName);
+      me.avatar = profile.dataUrl;
+      me.avatarVersion = profile.hash;
+      session.addPeer(me);
+      sentAvatarVersion = profile.hash;
+      const avatarWire = profile.wire();
+      if (avatarWire) {
+        void room.setAvatarVersion(avatarWire.version).catch(() => {});
+        void room.sendAvatar(avatarWire).catch(() => {});
+      }
       startPresenceTimer();
       startDiscoveryTimer();
       void settings.update({ lastCode: code });
@@ -411,6 +459,7 @@
 
   async function leave() {
     joinToken += 1;
+    sentAvatarVersion = null;
     stopPresenceTimer();
     stopDiscoveryTimer();
     const room = activeRoom.current;
@@ -427,6 +476,7 @@
 
   onDestroy(() => {
     joinToken += 1;
+    sentAvatarVersion = null;
     stopPresenceTimer();
     stopDiscoveryTimer();
     window.removeEventListener("visibilitychange", handleVisibility);

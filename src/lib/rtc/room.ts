@@ -18,6 +18,7 @@ import {
   type ScreenState,
 } from "./screen";
 import { isSoundboardMetadata, normalizeSoundboardEvent, type SoundboardEvent } from "./soundboard";
+import { normalizeAvatarWire, type AvatarWire } from "./avatar-wire";
 
 export type { RoomPresence } from "./presence";
 
@@ -57,6 +58,7 @@ export type RoomHandlers = {
   onScreenState: (userId: string, state: ScreenState) => void;
   onSoundboardStream: (userId: string, stream: MediaStream) => void;
   onSoundboard: (userId: string, event: SoundboardEvent) => void;
+  onAvatar: (userId: string, wire: AvatarWire) => void;
   onPresence: (userId: string, presence: RoomPresence) => void;
   onChat: (userId: string, wire: ChatWire) => void;
   onError: (error: RoomError) => void;
@@ -77,6 +79,7 @@ export class ZhakoRoom {
     private readonly chatAction: MessageAction<ChatWire>,
     private readonly screenState: UserState<ScreenState>,
     private readonly soundboardAction: MessageAction<SoundboardEvent>,
+    private readonly avatarAction: MessageAction<AvatarWire>,
     readonly selfId: string,
     private readonly media: { current: MediaStream },
     private readonly screenMedia: { current: MediaStream | null },
@@ -124,6 +127,7 @@ export class ZhakoRoom {
     const presenceState = room.makeUserState<RoomPresence>("zhako-presence", initialPresence);
     const chatAction = room.makeAction<ChatWire>("zhako-chat");
     const soundboardAction = room.makeAction<SoundboardEvent>("zhako-soundboard");
+    const avatarAction = room.makeAction<AvatarWire>("zhako-avatar");
     const screenState = room.makeUserState<ScreenState>("zhako-screen", {
       active: false,
       hasAudio: false,
@@ -192,6 +196,11 @@ export class ZhakoRoom {
         const normalized = normalizeSoundboardEvent(event);
         if (normalized) handlers.onSoundboard(userId, normalized);
       }),
+      avatarAction.onMessage((wire, { userId }) => {
+        if (userId === self.userId) return;
+        const normalized = normalizeAvatarWire(wire);
+        if (normalized) handlers.onAvatar(userId, normalized);
+      }),
       room.onError((error) => handlers.onError(error)),
       presenceState.onChange(
         (value, context) => {
@@ -223,6 +232,7 @@ export class ZhakoRoom {
       chatAction,
       screenState,
       soundboardAction,
+      avatarAction,
       self.userId,
       media,
       screenMedia,
@@ -249,6 +259,15 @@ export class ZhakoRoom {
 
   async setName(name: string): Promise<void> {
     await this.updatePresence({ name });
+  }
+
+  async setAvatarVersion(version: string): Promise<void> {
+    await this.updatePresence({ avatarVersion: version });
+  }
+
+  /** Sends a small avatar payload; target limits it to one late joiner. */
+  async sendAvatar(wire: AvatarWire, target?: string): Promise<void> {
+    await this.avatarAction.send(wire, target ? { target } : undefined);
   }
 
   /** Sends an ephemeral chat message to every connected peer. */

@@ -82,7 +82,11 @@
       style="background-color: {avatarBackground}"
       aria-hidden="true"
     >
-      {peer.initials}
+      {#if peer.avatar}
+        <img src={peer.avatar} alt="" class="h-full w-full rounded-full object-cover" />
+      {:else}
+        {peer.initials}
+      {/if}
     </div>
   </div>
 

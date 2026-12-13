@@ -276,6 +276,18 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Exe **5 742 080 байт**, SHA256 `1A1FFD2B15CC1CB59633403514A11AE0FFC7475E7143D217C7B312F084EA79AD`; JS 382.25 kB (gzip 131.30), CSS 34.90 kB (gzip 9.54).
 - Проверки: `check` 0/0, **123 теста / 19 файлов**, Prettier и cargo fmt чистые.
 
+## Аватарки, ST-04 и логотип (13.12.2026)
+
+- ST-04: `SettingRow`, `SettingSwitch`, `SettingSlider`, `FilePicker`, `ImageCropper`, `ConfirmDialog`; используются в `AvatarSettings` и кроппере.
+- AVT: PNG/JPEG/WebP до 2 МБ → canvas 128×128 WebP (~1.3 КБ), файл в `zhako-data/avatars/`; fallback — цветные инициалы.
+- Транспорт: action `zhako-avatar` с data URL и hash; presence несёт `avatarVersion`; отправка при join/смене, late join получает актуальную; удаление шлёт clear.
+- Рендер: PeerTile, PeerChip, ChatPanel, StatsDialog.
+- BRD: новый `assets/app-icon.svg` и все иконки через `npx tauri icon`; логотип 32px на join-экране.
+- Проверено: PNG 400×400 → 128×128 (1284 байта), live-передача Tauri ↔ Chrome, удаление очищает файл и live-сбрасывает у пира; join-скриншот `.artifacts/avatar-join.png`.
+- Exe **5 750 272 байта**, SHA256 `A6766417CDD6CB63111CD637F2ABF9B6FADA4D755BC1F3D5F761A4A07F84E50B`; check 0/0, 128 тестов, fmt/cargo fmt clean.
+- Замена `icons/icon.ico` не попадает в exe при инкрементальной сборке: `tauri-build` не перезапускается сам. Нужно обновить mtime `src-tauri/build.rs` (или `cargo clean -p zhako`) и пересобрать; Explorer/taskbar могут ещё показывать кэш старой иконки.
+- Не проверялись: аватарка в сообщениях чата/статистике визуально, live-смена аватарки без повторного join (код есть), GIF/SVG (запрещены), Windows SmartScreen.
+
 ## Известные проблемы и ограничения M3–M5
 
 1. **Микрофон в WebView2 требует одного клика.** Wry 0.58.2 без `permission_handler` оставляет нативный prompt WebView2; после «Разрешить» доступ сохраняется в user data dir. Бесшовный вариант — `on_permission_request` с `Allow` для `Microphone`, но это лишнее доверие без спроса.

@@ -5,6 +5,7 @@
   import { formatRoomCode, isValidRoomCode, normalizeRoomCode } from "../room-code";
   import { ru } from "../i18n/ru";
   import NameInput from "./NameInput.svelte";
+  import ZhakoLogo from "./ZhakoLogo.svelte";
 
   let { onjoin, oncreate }: { onjoin: (code: string) => void; oncreate: () => void } = $props();
 
@@ -55,9 +56,12 @@
 
 <main class="grid min-h-dvh place-items-center px-6 py-8">
   <section class="w-full max-w-[420px]">
-    <p class="text-[20px] font-semibold leading-[1.3] tracking-[-0.2px] text-z-ink">
-      {ru.app.name}
-    </p>
+    <div class="flex items-center gap-2.5">
+      <ZhakoLogo size={32} />
+      <p class="text-[20px] font-semibold leading-[1.3] tracking-[-0.2px] text-z-ink">
+        {ru.app.name}
+      </p>
+    </div>
 
     <h1 class="mt-8 text-[20px] font-semibold leading-[1.3] tracking-[-0.2px] text-z-ink">
       {ru.join.title}

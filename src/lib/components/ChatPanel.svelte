@@ -7,6 +7,7 @@
   import { chat } from "../stores/chat.svelte";
   import { session } from "../stores/session.svelte";
   import { settings } from "../stores/settings.svelte";
+  import { profile } from "../stores/profile.svelte";
   import { ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
   import EmojiPicker from "./EmojiPicker.svelte";
@@ -124,6 +125,11 @@
     return peer?.initials ?? peerNameFor(message.userId, "").initials;
   }
 
+  function messageAvatar(message: ChatMessage): string | null {
+    if (message.self) return profile.dataUrl;
+    return session.peers.find((item) => item.userId === message.userId)?.avatar ?? null;
+  }
+
   function formatTime(at: number): string {
     const date = new Date(at);
     return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
@@ -174,7 +180,15 @@
                   style="background-color: {avatarColor(message.userId)}"
                   aria-hidden="true"
                 >
-                  {messageInitials(message)}
+                  {#if messageAvatar(message)}
+                    <img
+                      src={messageAvatar(message)}
+                      alt=""
+                      class="h-full w-full rounded-full object-cover"
+                    />
+                  {:else}
+                    {messageInitials(message)}
+                  {/if}
                 </div>
               {/if}
 

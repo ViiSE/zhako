@@ -37,7 +37,11 @@
     style="background-color: {avatarColor(peer.userId)}"
     aria-hidden="true"
   >
-    {peer.initials}
+    {#if peer.avatar}
+      <img src={peer.avatar} alt="" class="h-full w-full rounded-full object-cover" />
+    {:else}
+      {peer.initials}
+    {/if}
   </div>
 
   <div class="min-w-0 flex-1">

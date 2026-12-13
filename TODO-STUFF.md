@@ -1,6 +1,7 @@
 # TODO — дополнительные фичи
 
-> Статус: **план, ничего не реализовано**. Базовая версия — 0.2.1.
+> Статус: **ST, звуки, soundboard, EMO, LNK, ST-04, AVT и BRD реализованы**.
+> Базовая версия — 0.2.1; дальше IMG, HIS/ROOM и X.
 > Формат задач: `[ ]` — не сделано, `[x]` — сделано, `[~]` — частично/заблокировано.
 > Порядок выполнения и зависимости — в конце файла.
 
@@ -72,12 +73,14 @@
 
 ### ST-04. Общие UI-примитивы
 
-- [ ] **ST-04.1** `SettingSwitch`, `SettingSlider`, `SettingRow` в стиле
+- [x] **ST-04.1** `SettingSwitch`, `SettingSlider`, `SettingRow` в стиле
   SettingsDialog (токены, focus-visible, aria).
-- [ ] **ST-04.2** `FilePicker` через `<input type="file">`; не тащить
+- [x] **ST-04.2** `FilePicker` через `<input type="file">`; не тащить
   `tauri-plugin-dialog`, если хватает нативного input.
-- [ ] **ST-04.3** `ImageCropper` для аватарки (квадрат, zoom/pan, клавиатура).
-- [ ] **ST-04.4** `ConfirmDialog` для удаления истории/звуков/аватарки.
+- [x] **ST-04.3** `ImageCropper` для аватарки (квадрат, zoom/pan, клавиатура).
+- [x] **ST-04.4** `ConfirmDialog` для удаления истории/звуков/аватарки.
+
+**Фактический статус:** `SettingRow`, `SettingSwitch`, `SettingSlider`, `FilePicker`, `ImageCropper`, `ConfirmDialog` созданы в `src/lib/components/`; используются в `AvatarSettings` и `ImageCropper`.
 
 ### ST-05. Браузерный fallback
 
@@ -194,22 +197,24 @@ code points, grid 8, стрелки/Enter/Esc, `role="listbox"`/`option`. Пок
 
 **ID:** `AVT`. Зависит от ST-04, AVT-транспорта.
 
-- [ ] **AVT-01** Модель: одна глобальная аватарка профиля (не per-room),
+- [x] **AVT-01** Модель: одна глобальная аватарка профиля (не per-room),
   статичная 128×128, хранится локально; `avatarVersion`/`avatarHash`.
-- [ ] **AVT-02** Загрузка: png/jpeg/webp, max 2 МБ, crop square, output
+- [x] **AVT-02** Загрузка: png/jpeg/webp, max 2 МБ, crop square, output
   128×128 WebP (quality 0.85), max ~15 КБ.
-- [ ] **AVT-03** UI в SettingsDialog: текущая, «Загрузить», «Удалить»,
+- [x] **AVT-03** UI в SettingsDialog: текущая, «Загрузить», «Удалить»,
   fallback на цветные инициалы.
-- [ ] **AVT-04** Транспорт: отдельный `makeAction("zhako-avatar")` с data URL
+- [x] **AVT-04** Транспорт: отдельный `makeAction("zhako-avatar")` с data URL
   или чанками; presence получает только `avatarVersion`, чтобы не раздувать
   signaling.
-- [ ] **AVT-05** Отправка при `onUserJoin` и при смене; late join получает
+- [x] **AVT-05** Отправка при `onUserJoin` и при смене; late join получает
   актуальную; кэш по `userId + hash`.
-- [ ] **AVT-06** Рендер в `PeerTile`, `PeerChip`, `ChatPanel` (сообщения),
+- [x] **AVT-06** Рендер в `PeerTile`, `PeerChip`, `ChatPanel` (сообщения),
   `StatsDialog`; fallback — текущий `avatarColor` + initials.
-- [ ] **AVT-07** Ограничения: SVG и GIF запрещены, EXIF удаляется, никаких
+- [x] **AVT-07** Ограничения: SVG и GIF запрещены, EXIF удаляется, никаких
   сетевых запросов; принимаются только png/jpeg/webp.
-- [ ] **AVT-08** Тесты: encode, размер, fallback, live-обновление, late join.
+- [x] **AVT-08** Тесты: encode, размер, fallback, live-обновление, late join.
+
+**Фактический статус (13.12.2026):** аватарка хранится в `zhako-data/avatars/`, кроппер выдаёт 128×128 WebP (~1.3 КБ), передаётся action `zhako-avatar` с `avatarVersion` в presence. Проверено: загрузка PNG, обрезка, отображение в плитке, live-передача второму клиенту, удаление с очисткой файла и live-сбросом у пира. Чат/статистика используют тот же `peer.avatar`; отдельного визуального прогона для них не было.
 
 ## 7. Features 6–8 — звуки join/leave и screen start/stop
 
@@ -316,14 +321,16 @@ rate limit 2 с, late join и комната 8/8. Аудиослышимость
 
 - [x] **BRD-01** Стиль: минималистичный геометрический жако, один акцент
   `#5e6ad2` + нейтральные, без градиентов (решено 13.12.2026).
-- [ ] **BRD-02** SVG-мастер 1024×1024: тёмный rounded-square, читаемая голова
+- [x] **BRD-02** SVG-мастер 1024×1024: тёмный rounded-square, читаемая голова
   попугая, клюв/глаз; проверить 16/32/64/256 px.
-- [ ] **BRD-03** `assets/app-icon.svg` → `npx tauri icon`; обновить
+- [x] **BRD-03** `assets/app-icon.svg` → `npx tauri icon`; обновить
   `src-tauri/icons/*`, окно, favicon.
-- [ ] **BRD-04** Добавить логотип на join-экран (сейчас только текст `zhako`);
+- [x] **BRD-04** Добавить логотип на join-экран (сейчас только текст `zhako`);
   не ломать минимализм.
-- [ ] **BRD-05** Проверить контраст, отсутствие мелких деталей, размер exe.
-- [ ] **BRD-06** Обновить README/CHANGELOG/DESIGN.
+- [x] **BRD-05** Проверить контраст, отсутствие мелких деталей, размер exe.
+- [x] **BRD-06** Обновить README/CHANGELOG/DESIGN.
+
+**Фактический статус (13.12.2026):** `assets/app-icon.svg` — тёмный rounded-square с геометрическим жако (акцент `#5e6ad2`, светлый клюв, глаз). Иконки пересобраны через `npx tauri icon`; логотип 32px добавлен на join-экран. Скриншот `.artifacts/avatar-join.png`. Exe 5 750 272 байта (в бюджете); контраст клюва/глаза высокий. Для обновления иконки в exe пришлось перезапустить `tauri-build` через mtime `build.rs` — инкрементальная сборка держала старый Windows-ресурс.
 
 ## 10. Feature 11 — звук в screen share (вынесено)
 

@@ -13,6 +13,8 @@ All notable changes to zhako are documented here.
 - Soundboard «Мои звуки»: local `user-sounds/` library, add/rename/delete, Play to all participants, separate audio stream, Stop, volume and 2-second rate limit.
 - Emoji picker in chat: local ~250 emoji, RU/EN search, recents, keyboard navigation.
 - Safe chat links: only `http`/`https`, rendered without HTML, opened in the system browser via the Tauri opener plugin.
+- Profile avatars: local PNG/JPEG/WebP upload, square crop to 128×128 WebP, live WebRTC broadcast and fallback to colored initials.
+- New geometric parrot logo for the app icon, window icon and join screen.
 
 ## [0.2.1] - 2026-12-13
 

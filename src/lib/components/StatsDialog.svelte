@@ -6,6 +6,7 @@
   import { audio } from "../stores/audio.svelte";
   import { session } from "../stores/session.svelte";
   import { roomIdForCode } from "../rtc/code";
+  import { avatarColor } from "../rtc/avatar";
   import { qualityLabel, type LinkQuality, type LinkStats } from "../rtc/stats";
   import { ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
@@ -229,9 +230,25 @@
               <td class="py-2.5 pr-3">
                 <span class="flex items-center gap-2">
                   <span
-                    class="h-2 w-2 shrink-0 rounded-full {dotClass(row.link?.quality)}"
+                    class="relative grid h-6 w-6 shrink-0 place-items-center overflow-hidden rounded-full text-[10px] font-semibold text-z-ink ring-1 ring-inset ring-white/10"
+                    style="background-color: {avatarColor(row.peer.userId)}"
                     aria-hidden="true"
-                  ></span>
+                  >
+                    {#if row.peer.avatar}
+                      <img
+                        src={row.peer.avatar}
+                        alt=""
+                        class="h-full w-full rounded-full object-cover"
+                      />
+                    {:else}
+                      {row.peer.initials}
+                    {/if}
+                    <span
+                      class="absolute bottom-0 right-0 h-2 w-2 rounded-full ring-1 ring-z-surface-3 {dotClass(
+                        row.link?.quality,
+                      )}"
+                    ></span>
+                  </span>
                   <span class="truncate">{row.peer.name}</span>
                 </span>
                 <span class="ml-4 text-[11px] text-z-ink-tertiary">
