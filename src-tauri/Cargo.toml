@@ -1,6 +1,6 @@
 [package]
 name = "zhako"
-version = "0.2.1"
+version = "0.3.0"
 description = "Peer-to-peer voice chat"
 authors = ["zhako contributors"]
 edition = "2024"

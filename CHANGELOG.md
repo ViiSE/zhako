@@ -2,7 +2,7 @@
 
 All notable changes to zhako are documented here.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-14
 
 ### Added
 

@@ -7,7 +7,7 @@ export const ru = {
   app: {
     name: "zhako",
     tagline: "P2P · соединение напрямую",
-    version: "zhako 0.2.1",
+    version: "zhako 0.3.0",
   },
   join: {
     title: "Войти в комнату",
