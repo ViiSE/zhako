@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { MessageCircle, Send, X } from "@lucide/svelte";
+  import { MessageCircle, Send, Smile, X } from "@lucide/svelte";
   import { CHAT_MAX_LENGTH, type ChatMessage } from "../rtc/chat";
   import { avatarColor } from "../rtc/avatar";
   import { peerNameFor, selfNameFor } from "../rtc/name";
@@ -9,10 +9,15 @@
   import { settings } from "../stores/settings.svelte";
   import { ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
+  import EmojiPicker from "./EmojiPicker.svelte";
+  import LinkText from "./LinkText.svelte";
+  import { insertEmoji, pushRecent } from "../chat/emoji";
+  import type { EmojiEntry } from "../chat/emoji-data";
 
   let { onsend }: { onsend: (text: string) => boolean } = $props();
 
   let draft = $state("");
+  let emojiOpen = $state(false);
   let listEl: HTMLDivElement | undefined;
   let inputEl: HTMLTextAreaElement | undefined;
   let atBottom = true;
@@ -27,6 +32,11 @@
 
     const onKeydown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      if (emojiOpen) {
+        emojiOpen = false;
+        event.preventDefault();
+        return;
+      }
       event.preventDefault();
       chat.closePanel();
     };
@@ -78,6 +88,28 @@
 
   function handleInput(): void {
     if (chat.error) chat.clearError();
+  }
+
+  function chooseEmoji(entry: EmojiEntry): void {
+    const element = inputEl;
+    if (!element) return;
+    const start = element.selectionStart ?? draft.length;
+    const end = element.selectionEnd ?? start;
+    const next = insertEmoji(draft, start, end, entry.char, CHAT_MAX_LENGTH);
+    if (!next) return;
+    draft = next.text;
+    settings.update({
+      emoji: { recent: pushRecent(settings.values.emoji.recent, entry.char) },
+    });
+    emojiOpen = false;
+    void tick().then(() => {
+      element.focus();
+      element.setSelectionRange(next.caret, next.caret);
+    });
+  }
+
+  function clearRecentEmoji(): void {
+    settings.update({ emoji: { recent: [] } });
   }
 
   function messageName(message: ChatMessage): string {
@@ -165,7 +197,7 @@
                     : 'border-z-hairline bg-z-surface-2'}"
                   aria-label={ru.chat.messageFrom(messageName(message))}
                 >
-                  {message.text}
+                  <LinkText text={message.text} />
                 </p>
               </div>
             </div>
@@ -199,6 +231,23 @@
     {/if}
 
     <div class="flex items-end gap-2">
+      <div class="relative shrink-0" data-emoji-toggle>
+        <IconButton
+          label={ru.emoji.open}
+          active={emojiOpen}
+          onclick={() => (emojiOpen = !emojiOpen)}
+        >
+          <Smile size={17} />
+        </IconButton>
+        {#if emojiOpen}
+          <EmojiPicker
+            onselect={chooseEmoji}
+            onclose={() => (emojiOpen = false)}
+            onclear={clearRecentEmoji}
+            recent={settings.values.emoji.recent}
+          />
+        {/if}
+      </div>
       <textarea
         bind:this={inputEl}
         bind:value={draft}

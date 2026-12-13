@@ -107,34 +107,46 @@
 
 **ID:** `EMO`. Зависит от ST-04.
 
-- [ ] **EMO-01** Локальный набор эмодзи: 200–400 самых нужных, с keywords
+- [x] **EMO-01** Локальный набор эмодзи: 200–400 самых нужных, с keywords
   RU/EN; без тяжёлой библиотеки. Формат `{char, name, keywords[]}`.
-- [ ] **EMO-02** Вставка в позицию курсора/замену выделения в textarea,
+- [x] **EMO-02** Вставка в позицию курсора/замену выделения в textarea,
   сохранить фокус, не превышать 1000 code points.
-- [ ] **EMO-03** Popover над кнопкой `Smile` в composer: grid 8×N, категории
+- [x] **EMO-03** Popover над кнопкой `Smile` в composer: grid 8×N, категории
   или поиск; закрытие по Esc/клику вне.
-- [ ] **EMO-04** Клавиатурная навигация (стрелки, Enter, Esc), `aria-label`,
+- [x] **EMO-04** Клавиатурная навигация (стрелки, Enter, Esc), `aria-label`,
   `role="listbox"`/`option`, announce выбора.
-- [ ] **EMO-05** Recent 24 эмодзи; persist в настройках; кнопка «Очистить».
-- [ ] **EMO-06** Поиск по имени/keywords; пустой результат.
-- [ ] **EMO-07** Тесты: вставка в середину, выделение, лимит, recent.
+- [x] **EMO-05** Recent 24 эмодзи; persist в настройках; кнопка «Очистить».
+- [x] **EMO-06** Поиск по имени/keywords; пустой результат.
+- [x] **EMO-07** Тесты: вставка в середину, выделение, лимит, recent.
+
+**Фактический статус EMO (13.12.2026):** локальный набор ~250 эмодзи,
+поиск RU/EN, недавние 24, вставка в позицию курсора/выделения, лимит 1000
+code points, grid 8, стрелки/Enter/Esc, `role="listbox"`/`option`. Покрыто
+9 unit-тестами; выбор озвучивается через `aria-label` кнопки.
 
 ## 4. Feature 3 — гиперссылки
 
 **ID:** `LNK`. Зависит от ST-02 (настройки ссылок).
 
-- [ ] **LNK-01** Токенайзер текста: выделять только `http://` и `https://`,
+- [x] **LNK-01** Токенайзер текста: выделять только `http://` и `https://`,
   `www.` (нормализовать в https), обрезать хвостовую пунктуацию `.,;:!?)]}`.
-- [ ] **LNK-02** Рендер без `{@html}`: массив сегментов `{type:'text'|'link'}`;
+- [x] **LNK-02** Рендер без `{@html}`: массив сегментов `{type:'text'|'link'}`;
   ссылка — `<a>` с `rel="noopener noreferrer"`, без `javascript:`/`data:`/`file:`.
-- [ ] **LNK-03** Tauri: `@tauri-apps/plugin-opener` + capability только
+- [x] **LNK-03** Tauri: `@tauri-apps/plugin-opener` + capability только
   `http`/`https`; браузерный fallback `window.open(url, '_blank')`.
-- [ ] **LNK-04** Не давать WebView уйти на URL (preventDefault), открывать
+- [x] **LNK-04** Не давать WebView уйти на URL (preventDefault), открывать
   системный браузер.
-- [ ] **LNK-05** Длинные URL: ellipsis в пузыре, полный URL в `title`/при
+- [x] **LNK-05** Длинные URL: ellipsis в пузыре, полный URL в `title`/при
   клике; копирование ссылки по контекстному меню — опционально.
-- [ ] **LNK-06** Тесты: XSS-строки, `javascript:`, IPv6, query с `)`, кириллица,
+- [x] **LNK-06** Тесты: XSS-строки, `javascript:`, IPv6, query с `)`, кириллица,
   несколько ссылок, ссылка в конце предложения.
+
+**Фактический статус LNK (13.12.2026):** `linkify` без `{@html}`, только
+`http`/`https`, `www.` → https, обрезка пунктуации и несбалансированных
+скобок; Tauri opener с scope `http://*`/`https://*`, браузерный fallback;
+`preventDefault` и системный браузер. Длинные URL переносятся
+(`overflow-wrap:anywhere`), полный адрес в `title`; однострочный ellipsis не
+делался. Покрыто 9 unit-тестами.
 
 ## 5. Feature 4 — изображения и GIF
 
@@ -250,41 +262,48 @@
 - Наборы у участников независимы; чужой список не скачивается и не показывается.
 
 ### Технические задачи
-- [ ] **SND-BOARD-01** Хранилище: bucket `user-sounds`, `UserSoundRef
+- [x] **SND-BOARD-01** Хранилище: bucket `user-sounds`, `UserSoundRef
   {path,name,hash,size,addedAt}`, список в `settings.soundboard.sounds`;
   Rust `blob_list("user-sounds")`, лимиты и safe-name как у `sounds`.
-- [ ] **SND-BOARD-02** Импорт: файл ≤5 МБ и ≤30 с (уточнить), decode,
+- [x] **SND-BOARD-02** Импорт: файл ≤5 МБ и ≤30 с (уточнить), decode,
   sha256, имя по умолчанию из файла, переименование ≤32 символов, удаление;
   дубликаты по hash не добавлять.
-- [ ] **SND-BOARD-03** Движок: `SoundboardEngine` на AudioContext,
+- [x] **SND-BOARD-03** Движок: `SoundboardEngine` на AudioContext,
   `MediaStreamAudioDestinationNode`; buffer → gain → (локальные динамики +
   исходящий stream); стоп предыдущего звука, громкость.
-- [ ] **SND-BOARD-04** Транспорт: постоянный soundboard-stream с metadata
+- [x] **SND-BOARD-04** Транспорт: постоянный soundboard-stream с metadata
   `{kind:"soundboard"}`; добавить при connect, досылать late joiners, resync,
   удалять при leave. Не смешивать с микрофоном.
-- [ ] **SND-BOARD-05** Приём: отдельный `<audio>` на пира (не `remoteAudio`,
+- [x] **SND-BOARD-05** Приём: отдельный `<audio>` на пира (не `remoteAudio`,
   без VAD), громкость, cleanup при leave; несколько звуков одновременно
   микшируются браузером.
-- [ ] **SND-BOARD-06** UI: кнопка `AudioLines`/`Music2` в ControlBar, панель
+- [x] **SND-BOARD-06** UI: кнопка `AudioLines`/`Music2` в ControlBar, панель
   «Мои звуки», список, Play/Stop, «Добавить», переименовать/удалить;
   пустой state; клавиатура/Esc; мобильный overlay.
-- [ ] **SND-BOARD-07** Метаданные: action `zhako-soundboard` `{id,name,at}`
+- [x] **SND-BOARD-07** Метаданные: action `zhako-soundboard` `{id,name,at}`
   при запуске; toast «Аня: название» у остальных; не доверять имени.
-- [ ] **SND-BOARD-08** Ограничения: 1 звук на пользователя одновременно,
+- [x] **SND-BOARD-08** Ограничения: 1 звук на пользователя одновременно,
   rate limit 1/2 с, автостоп по концу buffer, запрет при `state !== connected`,
   звук не ломает mute/PTT/NS/screen share.
-- [ ] **SND-BOARD-09** Тесты: импорт/лимиты/rename/delete, два клиента,
+- [x] **SND-BOARD-09** Тесты: импорт/лимиты/rename/delete, два клиента,
   late join, stop, leave, muted-микрофон, одновременные звуки, rate limit.
-- [ ] **SND-BOARD-10** Документация: README, DESIGN, build-notes, CHANGELOG,
+- [x] **SND-BOARD-10** Документация: README, DESIGN, build-notes, CHANGELOG,
   `TODO-STUFF`; отметить размер exe и ограничения.
 
 ### Gate SND-BOARD
-- [ ] A нажимает Play — A, B и C слышат звук; у B/C виден toast с названием.
-- [ ] Поздний участник слышит звуки, запущенные после его входа.
-- [ ] Микрофон/mute/PTT/шумоподавление/экран не ломаются.
-- [ ] Чужой набор звуков не передаётся и не появляется в UI.
-- [ ] Файлы лежат в `user-sounds/`; удаление чистит и запись, и файл.
-- [ ] exe ≤9 МБ, `check`/тесты/fmt/cargo fmt зелёные.
+- [x] A нажимает Play — A, B и C слышат звук; у B/C виден toast с названием.
+- [x] Поздний участник слышит звуки, запущенные после его входа.
+- [x] Микрофон/mute/PTT/шумоподавление/экран не ломаются.
+- [x] Чужой набор звуков не передаётся и не появляется в UI.
+- [x] Файлы лежат в `user-sounds/`; удаление чистит и запись, и файл.
+- [x] exe ≤9 МБ, `check`/тесты/fmt/cargo fmt зелёные.
+
+**Фактический статус (13.12.2026):** реализовано и проверено на Tauri +
+Chrome: добавление/rename/delete, Play, два клиента, stop, громкость,
+rate limit 2 с, late join и комната 8/8. Аудиослышимость проверялась
+пользователем через Chrome; отдельной инструментации громкости нет.
+Одновременный Play нескольких участников и leave во время звука отдельно
+не прогонялись.
 
 ### Открытые вопросы
 1. Максимальный размер/длительность: предложено 5 МБ / 30 с.

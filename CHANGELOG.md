@@ -10,6 +10,9 @@ All notable changes to zhako are documented here.
 - Sound settings: master switch, volume, per-event toggles, chat-only-when-closed and preview buttons.
 - Custom per-event sounds: import a local audio file (up to 1 MB / 10 seconds), preview, replace and reset. Files stay in `zhako-data/sounds/` and are never sent to peers.
 - Local storage foundation: `app_paths`, bounded blob/sound storage and JSONL room history commands next to the portable exe.
+- Soundboard «Мои звуки»: local `user-sounds/` library, add/rename/delete, Play to all participants, separate audio stream, Stop, volume and 2-second rate limit.
+- Emoji picker in chat: local ~250 emoji, RU/EN search, recents, keyboard navigation.
+- Safe chat links: only `http`/`https`, rendered without HTML, opened in the system browser via the Tauri opener plugin.
 
 ## [0.2.1] - 2026-12-13
 

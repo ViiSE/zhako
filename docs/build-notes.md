@@ -258,6 +258,24 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Exe: **5 589 504 байта**, SHA256 `566CF2822DE21ABD00C71DAE049EF5D17B111E4E99A93135FDE79E75DB09F20B`.
 - Ограничение: реальный аудиовыход в release не инструментировался (проверены policy-тесты, UI и persist); `SET-SND-06` (не играть при неактивном окне) не решён.
 
+## Soundboard (13.12.2026)
+
+- Локальная библиотека `zhako-data/user-sounds/`: mp3/ogg/wav/m4a до 5 МБ и 30 секунд, add/rename/delete, дубликаты по sha256.
+- Отдельный аудиопоток `kind:"soundboard"` с metadata; Play слышат все, включая автора; файлы пирам не передаются.
+- Action `zhako-soundboard` даёт toast «Имя: название». Громкость 0–100, Stop, rate limit 2 секунды.
+- Проверено: Tauri + Chrome, 8/8, late join (участник вышел/вернулся и получил новый звук), stop/volume/rate.
+- Exe **5 606 912 байт**, SHA256 `488466DE02F6B437E1EC6CAB295DBACA70AC87E9A85F4CE986649178F29B3C1E`; check 0/0, 105 тестов.
+- Не проверялись: одновременный Play нескольких участников, leave во время звука, отдельная инструментация слышимости.
+
+## Emoji и безопасные ссылки (13.12.2026)
+
+- Панель эмодзи: локальный набор ~250 символов, поиск RU/EN, недавние 24 с очисткой, grid 8, стрелки/Enter/Esc, вставка в позицию курсора/выделения с лимитом 1000 code points.
+- Runtime release: в `abc` с курсором после `a` выбран 🦜 → `a🦜bc`, курсор на позиции 3, фокус вернулся в textarea; недавние сохранились в `zhako-settings.json` и очищаются.
+- Ссылки: только `http`/`https`, `www.` → https, обрезка `.,;:!?)]}`, сегменты без `{@html}`; `javascript:`/`data:`/`file:` не становятся ссылками.
+- Tauri opener 2.7.3 с scope `http://*`/`https://*`; браузерный fallback `window.open`. Runtime: в пузыре одна ссылка `https://example.com/path`, `rel="noopener noreferrer"`, WebView не ушёл на URL; прямой `open_url` для https успешен, `file://` отклонён ACL.
+- Exe **5 742 080 байт**, SHA256 `1A1FFD2B15CC1CB59633403514A11AE0FFC7475E7143D217C7B312F084EA79AD`; JS 382.25 kB (gzip 131.30), CSS 34.90 kB (gzip 9.54).
+- Проверки: `check` 0/0, **123 теста / 19 файлов**, Prettier и cargo fmt чистые.
+
 ## Известные проблемы и ограничения M3–M5
 
 1. **Микрофон в WebView2 требует одного клика.** Wry 0.58.2 без `permission_handler` оставляет нативный prompt WebView2; после «Разрешить» доступ сохраняется в user data dir. Бесшовный вариант — `on_permission_request` с `Allow` для `Microphone`, но это лишнее доверие без спроса.

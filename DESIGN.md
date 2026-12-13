@@ -359,6 +359,11 @@ Focus: `outline: 2px solid primary; outline-offset: 2px` — всегда, да�
 - Автоскролл только если пользователь внизу; иначе — кнопка «Новые сообщения».
   Входящие объявляются через `aria-live="polite"` при открытой панели.
 
+- В composer — `Smile` слева от textarea; popover 296px, grid 8×N, поиск,
+  недавние, `role="listbox"`; закрытие по Esc/клику вне.
+- Ссылки в сообщении — `primary` с тонким underline; открываются в системном
+  браузере, не в WebView. HTML в сообщениях не рендерится.
+
 ### 4.9 Screen stage
 
 - Активный показ заменяет сетку плиток: сцена на всю доступную высоту,
@@ -375,6 +380,18 @@ Focus: `outline: 2px solid primary; outline-offset: 2px` — всегда, да�
 - Справа сверху — `Maximize2` / `Minimize2`; двойной клик по сцене делает то же.
   В native fullscreen сцена занимает весь viewport, видео — `object-contain`,
   управление остаётся видимым, Esc выходит.
+
+### 4.10 Soundboard panel
+
+- Вход — `AudioLines` в control bar; панель 300px справа, как чат: `surface-1`,
+  граница `hairline`, overlay на узком окне.
+- Заголовок «Мои звуки» + caption «Слышат все участники»; справа Add, Stop
+  (только во время звука) и X.
+- Громкость — range 0–100 сразу под шапкой, значение моноширинным.
+- Строка звука: имя, Play (`primary/10`), rename, delete; пустое состояние —
+  «Пока нет своих звуков» и hint про mp3/ogg/wav 5 МБ / 30 секунд.
+- Ошибки и rate limit — inline `danger`, не toast; toast только у остальных:
+  «Имя: название». Никаких новых акцентов и градиентов.
 
 ## 5. Layout & Spacing
 

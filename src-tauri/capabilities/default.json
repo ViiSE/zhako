@@ -7,6 +7,10 @@
     "core:default",
     "core:event:default",
     "deep-link:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "http://*" }, { "url": "https://*" }]
+    },
     "store:default",
     "global-shortcut:allow-register",
     "global-shortcut:allow-unregister",
