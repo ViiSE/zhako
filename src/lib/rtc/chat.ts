@@ -3,6 +3,8 @@
  * persisted: they live only in the current room session.
  */
 
+import { isValidAttachmentMeta, type AttachmentMeta } from "../chat/attachment";
+
 export const CHAT_MAX_LENGTH = 1000;
 export const CHAT_MAX_MESSAGES = 200;
 export const CHAT_RATE_LIMIT = 5;
@@ -12,11 +14,18 @@ export type ChatWire = {
   id: string;
   at: number;
   text: string;
+  attachment?: AttachmentMeta;
 };
+
+export type AttachmentState = "loading" | "ready" | "error";
 
 export type ChatMessage = ChatWire & {
   userId: string;
   self: boolean;
+  name?: string;
+  historical?: boolean;
+  attachmentUrl?: string | null;
+  attachmentState?: AttachmentState;
 };
 
 // C0/C1 controls except newline and tab. CR is normalized to LF before this
@@ -48,10 +57,14 @@ export function createChatWire(
   text: string,
   now = Date.now(),
   id: string = crypto.randomUUID(),
+  attachment?: AttachmentMeta,
 ): ChatWire | null {
   const normalized = normalizeChatText(text);
-  if (!normalized) return null;
-  return { id, at: now, text: normalized };
+  if (!normalized && !attachment) return null;
+  if (attachment && !isValidAttachmentMeta(attachment)) return null;
+  return attachment
+    ? { id, at: now, text: normalized, attachment }
+    : { id, at: now, text: normalized };
 }
 
 /**
@@ -67,5 +80,7 @@ export function isValidChatWire(value: unknown): value is ChatWire {
   if (typeof candidate.at !== "number" || !Number.isFinite(candidate.at)) return false;
   if (candidate.at <= 0) return false;
   if (typeof candidate.text !== "string") return false;
-  return normalizeChatText(candidate.text).length > 0;
+  const text = normalizeChatText(candidate.text);
+  if (text.length > 0) return true;
+  return candidate.attachment !== undefined && isValidAttachmentMeta(candidate.attachment);
 }

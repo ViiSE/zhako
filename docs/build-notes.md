@@ -288,6 +288,33 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Замена `icons/icon.ico` не попадает в exe при инкрементальной сборке: `tauri-build` не перезапускается сам. Нужно обновить mtime `src-tauri/build.rs` (или `cargo clean -p zhako`) и пересобрать; Explorer/taskbar могут ещё показывать кэш старой иконки.
 - Не проверялись: аватарка в сообщениях чата/статистике визуально, live-смена аватарки без повторного join (код есть), GIF/SVG (запрещены), Windows SmartScreen.
 
+## Изображения и GIF в чате (13.12.2026)
+
+- Одно вложение на сообщение, до 5 МБ: PNG/JPEG/WebP/GIF; SVG и неизвестные форматы отклоняются по magic bytes.
+- Статические изображения: проверка до 40 МП, resize до 1920 px, перекодирование в WebP 0.85 с удалением EXIF; GIF передаётся байт-в-байт.
+- `ChatWire.attachment` содержит имя/MIME/размер/размеры/sha256; байты идут отдельным бинарным action `zhako-attachment`. Чанки — встроенный bulk-транспорт Trystero, своего ACK/отмены нет.
+- Получатель проверяет размер, magic и sha256 перед созданием Blob URL.
+- UI: ImagePlus, paste, drag/drop, превью, thumbnail, loading/error и lightbox (Esc/клик вне). Drag/drop принимает файл на всей панели чата, показывает overlay «Отпустите изображение» и блокирует навигацию WebView на файл.
+- Runtime: два Chrome, PNG 400×400, PNG 133 КБ, GIF 30×30; lightbox. Исправлен баг: `receive` не spread'ил `attachment` из wire.
+- CSP `img-src` расширен `blob:`: без этого собственные blob-превью в Tauri показывались сломанной картинкой (alt = имя файла).
+- `check` 0/0, **136 тестов / 21 файл**, Prettier/cargo fmt clean.
+- Exe **5 752 832 байта**, SHA256 `CA132F88C04F44FDAD057B838EE6BD6A6B1094355102587FF2C78E2E0904272E`; JS 412.75 kB (gzip 140.19), CSS 36.53 kB (gzip 9.80).
+- Для реального drag/drop из Explorer в `tauri.conf.json` окна стоит `"dragDropEnabled": false`: иначе Tauri перехватывает системный drop и HTML5 `drop` не получает файл.
+- Проверено в release: Blob URL картинки загружается, CSP `img-src ... blob:` работает; synthetic drop 64×64 на панель чата даёт превью `drop-64.png` (64×64, 590 Б).
+- Не сделано: прогресс/отмена/retry, пауза GIF и `prefers-reduced-motion`, лимит одновременных загрузок. Decompression-bomb защита добавлена; вложения сохраняются в историю (IMG-13).
+
+## История чата: SQLite (14.12.2026)
+
+- `rusqlite` 0.44.0 bundled; БД `zhako-data/history.sqlite3`, WAL, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5s`.
+- Схема `messages(id, room_id, at, body, attachment_path)`, индексы `(room_id, at)` и `(at)`, `PRAGMA user_version=1`. `body` — JSON записи истории.
+- Rust-команды: append/insert-or-ignore, page (до 500, DESC+reverse), count, usage (db/text/attachments), trim (retention + oldest 10%), clear room/all + `VACUUM`, migrate JSONL.
+- UI: последние 200 сообщений, «Показать более старые»; divider «История»; select 50/100/200/500/1000/без лимита и 0/7/30/90/365 дней; usage «Текст / Вложения»; очистка с подтверждением.
+- Миграция: `history/*.jsonl` импортируется в SQLite и переименовывается в `*.migrated`; битые строки пропускаются.
+- Проверено в release: 1 сообщение → restart → divider; миграция fixture → `.migrated`; 251 сообщение → 200 + «Показать старые» → все 250; usage; очистка комнаты и всего (`messageCount:0`, `textBytes:0`, `attachmentBytes:0`); select 30 дней / 50 МБ.
+- IMG-полировка: `probeImageSize` читает PNG/GIF/JPEG/WebP-заголовки до `createImageBitmap`; >40 МП отклоняется до decode.
+- Exe **7 518 208 байт**, SHA256 `5C9651B790D7AF14911C9D4B8B4202F3D389DC55710E74EA6D9145134EF99CFF`; check 0/0, **142 теста / 22 файла**, Prettier/cargo fmt clean.
+- Ограничения: append-trim только каждые 50 сообщений; 500 МБ, повреждённая БД и WAL-reopen не stress-тестировались; браузерный fallback — localStorage; таблица `rooms` оставлена для ROOM; GIF pause/reduced-motion и progress/retry не сделаны.
+
 ## Известные проблемы и ограничения M3–M5
 
 1. **Микрофон в WebView2 требует одного клика.** Wry 0.58.2 без `permission_handler` оставляет нативный prompt WebView2; после «Разрешить» доступ сохраняется в user data dir. Бесшовный вариант — `on_permission_request` с `Allow` для `Microphone`, но это лишнее доверие без спроса.
@@ -305,7 +332,7 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 13. **Смена хоткея:** если другое приложение уже заняло сочетание, `register` может не бросить ошибку (зависимость от ОС); UI показывает ошибку только при явном отказе. Для MVP приемлемо.
 14. **Удаление пира после аварийного kill** занимает до ~10 с (WebRTC/Trystero не всегда шлёт leave сразу). Обычный выход через кнопку убирает плитку быстрее.
 15. **RNNoise (enhanced)** режет музыку, инструменты и очень тихую речь; включать по умолчанию не стоит. Субъективное качество на реальном микрофоне ещё не записано — проверка на fake media подтверждает только работоспособность пайплайна.
-16. **Чат не имеет истории и очереди.** Поздний участник видит пустую панель; сообщение, отправленное при закрытом DataChannel, не сохраняется в очередь, а показывает inline-ошибку. История ограничена 200 сообщениями в памяти и очищается при выходе/room-full.
+16. **История чата локальная, но не сетевая.** Поздний участник не получает прошлые сообщения от пиров; история читается только с локального диска (SQLite). Сообщение при закрытом DataChannel не ставится в очередь, а показывает inline-ошибку. В памяти UI — окно до 1000 сообщений (стартует с 200), на диске — по лимиту объёма (50–1000 МБ или без лимита).
 17. **Чат и сетка.** При открытой панели сетка принудительно становится 1–2-колоночной, чтобы плитки не сжимались; проверено на 720×560 с 2 пирами. Отдельный нагрузочный тест 8 пиров с открытым чатом не проводился.
 16. **Double NS detection:** fake media в WebView2 игнорирует `noiseSuppression:false` (в `getSettings()` остаётся `true`), поэтому fake-media smoke не доказывает отсутствие двойной обработки. Реальные устройства (Brio/FIFINE) в NS-0.1 честно отдавали `false`; перед релизом проверить на них.
 17. **CPU enhanced** в release с fake media/1/8: ~+3.7% одного ядра после отключения speaking-анимации; с включённой анимацией разница больше. Цель ≤ 3% не подтверждена на реальном голосе и 6 пирах.

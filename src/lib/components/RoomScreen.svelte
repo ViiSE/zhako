@@ -9,6 +9,7 @@
   import { session } from "../stores/session.svelte";
   import { audio } from "../stores/audio.svelte";
   import { chat } from "../stores/chat.svelte";
+  import { encodeAttachmentPacket, type PreparedAttachment } from "../chat/attachment";
   import { screen } from "../stores/screen.svelte";
   import { soundboard } from "../audio/soundboard.svelte";
   import { settings } from "../stores/settings.svelte";
@@ -256,8 +257,14 @@
     }
   }
 
-  function sendChat(text: string): boolean {
-    const wire = chat.send(text, session.userId);
+  async function sendChat(text: string, attachment?: PreparedAttachment): Promise<boolean> {
+    const wire = chat.send(
+      text,
+      session.userId,
+      attachment
+        ? { meta: attachment.meta, previewUrl: attachment.previewUrl, bytes: attachment.bytes }
+        : undefined,
+    );
     if (!wire) return false;
 
     const room = activeRoom.current;
@@ -267,10 +274,22 @@
       return false;
     }
 
-    void room.sendChat(wire).catch(() => {
+    try {
+      await room.sendChat(wire);
+    } catch {
       chat.remove(wire.id);
       chat.failSend();
-    });
+      return false;
+    }
+
+    if (attachment) {
+      try {
+        await room.sendAttachment(encodeAttachmentPacket(wire.id, attachment.bytes));
+      } catch {
+        chat.setAttachmentError(wire.id);
+        chat.failSend(ru.chat.attachmentSendFailed);
+      }
+    }
     return true;
   }
 

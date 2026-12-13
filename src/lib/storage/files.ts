@@ -79,3 +79,80 @@ export async function historyClear(room: string): Promise<void> {
   requireDesktop();
   await invoke("history_clear", { room });
 }
+
+export async function historyReplace(room: string, lines: string[]): Promise<void> {
+  requireDesktop();
+  await invoke("history_replace", { room, lines });
+}
+
+export async function historyClearAll(): Promise<void> {
+  requireDesktop();
+  await invoke("history_clear_all");
+}
+
+export type HistoryUsage = {
+  dbBytes: number;
+  textBytes: number;
+  messageCount: number;
+  attachmentBytes: number;
+  attachmentCount: number;
+};
+
+export type HistoryTrimResult = {
+  deleted: number;
+  textBytes: number;
+};
+
+export type HistoryMigration = {
+  files: number;
+  imported: number;
+  skipped: number;
+};
+
+export async function historyDbAppend(
+  room: string,
+  id: string,
+  at: number,
+  body: string,
+  attachmentPath?: string | null,
+): Promise<void> {
+  requireDesktop();
+  await invoke("history_db_append", { room, id, at, body, attachmentPath: attachmentPath ?? null });
+}
+
+export async function historyDbPage(
+  room: string,
+  beforeAt: number | null,
+  limit = 200,
+): Promise<string[]> {
+  requireDesktop();
+  return invoke<string[]>("history_db_page", { room, beforeAt, limit });
+}
+
+export async function historyDbCount(room: string): Promise<number> {
+  requireDesktop();
+  return invoke<number>("history_db_count", { room });
+}
+
+export async function historyDbUsage(room?: string | null): Promise<HistoryUsage> {
+  requireDesktop();
+  return invoke<HistoryUsage>("history_db_usage", { room: room ?? null });
+}
+
+export async function historyDbTrim(
+  maxBytes: number,
+  retentionDays: number,
+): Promise<HistoryTrimResult> {
+  requireDesktop();
+  return invoke<HistoryTrimResult>("history_db_trim", { maxBytes, retentionDays });
+}
+
+export async function historyDbClear(room?: string | null): Promise<number> {
+  requireDesktop();
+  return invoke<number>("history_db_clear", { room: room ?? null });
+}
+
+export async function historyDbMigrate(): Promise<HistoryMigration> {
+  requireDesktop();
+  return invoke<HistoryMigration>("history_db_migrate");
+}

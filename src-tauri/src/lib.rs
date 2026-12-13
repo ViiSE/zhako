@@ -4,9 +4,12 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
+mod history_db;
+
 const MAX_BLOB_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_DATA_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_HISTORY_LINE_BYTES: usize = 1024 * 1024;
+const MAX_HISTORY_TOTAL_BYTES: usize = 50 * 1024 * 1024;
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,7 +59,7 @@ fn resolve_paths(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf, bool), Str
     Ok((dir.join("settings.json"), dir.join("data"), false))
 }
 
-fn data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let (_, data, _) = resolve_paths(app)?;
     fs::create_dir_all(&data).map_err(|error| format!("cannot create data directory: {error}"))?;
     Ok(data)
@@ -65,11 +68,11 @@ fn data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 /// One path segment only. This is the boundary between untrusted renderer
 /// input and the filesystem; separators, parent traversal and absolute paths
 /// are rejected before any join().
-fn safe_name(name: &str) -> Result<&str, String> {
+pub(crate) fn safe_name(name: &str) -> Result<&str, String> {
     if name.is_empty() || name.len() > 200 {
         return Err("invalid file name".into());
     }
-    if name.contains(['/', '\\', ':']) || name == "." || name == ".." {
+    if name.contains(['/', '\\', ':']) || name == "." || name.starts_with("..") {
         return Err("invalid file name".into());
     }
 
@@ -264,6 +267,28 @@ fn history_append(app: tauri::AppHandle, room: String, line: String) -> Result<(
 }
 
 #[tauri::command]
+fn history_replace(app: tauri::AppHandle, room: String, lines: Vec<String>) -> Result<(), String> {
+    let room = safe_name(&room)?;
+    let mut data = String::new();
+    for line in lines {
+        if line.is_empty() || line.len() > MAX_HISTORY_LINE_BYTES {
+            return Err("invalid history line".into());
+        }
+        if line.contains(['\n', '\r']) {
+            return Err("history line must be a single line".into());
+        }
+        data.push_str(&line);
+        data.push('\n');
+        if data.len() > MAX_HISTORY_TOTAL_BYTES {
+            return Err("history is too large".into());
+        }
+    }
+
+    let path = history_dir(&app)?.join(format!("{room}.jsonl"));
+    write_atomic(&path, data.as_bytes())
+}
+
+#[tauri::command]
 fn history_read(app: tauri::AppHandle, room: String) -> Result<String, String> {
     let room = safe_name(&room)?;
     let path = history_dir(&app)?.join(format!("{room}.jsonl"));
@@ -279,6 +304,16 @@ fn history_clear(app: tauri::AppHandle, room: String) -> Result<(), String> {
     let room = safe_name(&room)?;
     let path = history_dir(&app)?.join(format!("{room}.jsonl"));
     match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("cannot clear history: {error}")),
+    }
+}
+
+#[tauri::command]
+fn history_clear_all(app: tauri::AppHandle) -> Result<(), String> {
+    let dir = history_dir(&app)?;
+    match fs::remove_dir_all(&dir) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(format!("cannot clear history: {error}")),
@@ -317,8 +352,17 @@ pub fn run() {
             blob_list,
             sound_read,
             history_append,
+            history_replace,
             history_read,
-            history_clear
+            history_clear,
+            history_clear_all,
+            history_db::history_db_append,
+            history_db::history_db_page,
+            history_db::history_db_count,
+            history_db::history_db_usage,
+            history_db::history_db_trim,
+            history_db::history_db_clear,
+            history_db::history_db_migrate
         ])
         .setup(|app| {
             // A portable exe is not installed, so associate the scheme at

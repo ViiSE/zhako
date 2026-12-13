@@ -11,10 +11,18 @@ All notable changes to zhako are documented here.
 - Custom per-event sounds: import a local audio file (up to 1 MB / 10 seconds), preview, replace and reset. Files stay in `zhako-data/sounds/` and are never sent to peers.
 - Local storage foundation: `app_paths`, bounded blob/sound storage and JSONL room history commands next to the portable exe.
 - Soundboard «Мои звуки»: local `user-sounds/` library, add/rename/delete, Play to all participants, separate audio stream, Stop, volume and 2-second rate limit.
+- Local chat history per room in SQLite next to the portable exe: 50/100/200/500/1000 MiB or unlimited, retention 0/7/30/90/365 days, separate text/attachment usage, paged loading, history divider, clear room/all with confirmation and VACUUM.
+- One-time JSONL → SQLite history migration with `.migrated` backups.
+- History keeps image attachments in `attachments/<sha256>` and restores them after restart; image pixel headers are checked before decode.
+- Image and GIF attachments in chat: one file up to 5 MB, PNG/JPEG/WebP/GIF magic-byte validation, static resize to WebP, thumbnail, loading/error states and fullscreen lightbox.
 - Emoji picker in chat: local ~250 emoji, RU/EN search, recents, keyboard navigation.
 - Safe chat links: only `http`/`https`, rendered without HTML, opened in the system browser via the Tauri opener plugin.
 - Profile avatars: local PNG/JPEG/WebP upload, square crop to 128×128 WebP, live WebRTC broadcast and fallback to colored initials.
 - New geometric parrot logo for the app icon, window icon and join screen.
+
+### Fixed
+
+- Chat image and GIF previews were blocked by CSP; `img-src` now allows `blob:`.
 
 ## [0.2.1] - 2026-12-13
 

@@ -3,8 +3,14 @@
   import { getRelaySockets } from "trystero";
   import JoinScreen from "./lib/components/JoinScreen.svelte";
   import RoomScreen from "./lib/components/RoomScreen.svelte";
-  import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from "./lib/room-code";
+  import {
+    generateRoomCode,
+    isValidRoomCode,
+    normalizeRoomCode,
+    roomIdForCode,
+  } from "./lib/room-code";
   import { restoreCustomSounds } from "./lib/audio/custom-sounds";
+  import { migrateHistory } from "./lib/chat/history";
   import { sounds } from "./lib/audio/sounds";
   import { audio } from "./lib/stores/audio.svelte";
   import { chat } from "./lib/stores/chat.svelte";
@@ -220,6 +226,17 @@
         const message = chat.receive(wire, userId, session.userId);
         if (message && !message.self) void sounds.play("chat", { panelOpen: chat.open });
       },
+      onAttachment: (userId, packet) => {
+        session.ensurePeer(userId);
+        // The binary action and the message action use separate channels, so
+        // the descriptor may arrive a moment later. Retry briefly.
+        void (async () => {
+          for (let attempt = 0; attempt < 6; attempt += 1) {
+            if (await chat.receiveAttachment(packet, userId)) return;
+            await new Promise((resolve) => setTimeout(resolve, 120));
+          }
+        })();
+      },
       onError: (roomError) => {
         const message = roomErrorMessage(roomError);
         if (roomError.code === "room-full") {
@@ -268,6 +285,9 @@
           // The saved output may no longer exist; the settings dialog will show it.
         });
       }
+      await migrateHistory().catch(() => {
+        // A failed migration must not block the app; JSONL stays as a backup.
+      });
       settingsRestored = true;
       void restoreCustomSounds()
         .then((result) => {
@@ -431,6 +451,7 @@
       me.avatar = profile.dataUrl;
       me.avatarVersion = profile.hash;
       session.addPeer(me);
+      void chat.setHistoryContext(roomIdForCode(code), room.selfId);
       sentAvatarVersion = profile.hash;
       const avatarWire = profile.wire();
       if (avatarWire) {

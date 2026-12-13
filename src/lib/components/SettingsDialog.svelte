@@ -12,6 +12,7 @@
   import AvatarSettings from "./AvatarSettings.svelte";
   import NameInput from "./NameInput.svelte";
   import SoundSettings from "./SoundSettings.svelte";
+  import HistorySettings from "./HistorySettings.svelte";
 
   let {
     open = false,
@@ -227,6 +228,8 @@
     </div>
 
     <SoundSettings />
+
+    <HistorySettings {open} />
 
     <div>
       <div class="mb-2 flex items-center justify-between">

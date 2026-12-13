@@ -1,7 +1,7 @@
 # TODO — дополнительные фичи
 
-> Статус: **ST, звуки, soundboard, EMO, LNK, ST-04, AVT и BRD реализованы**.
-> Базовая версия — 0.2.1; дальше IMG, HIS/ROOM и X.
+> Статус: **ST, звуки, soundboard, EMO, LNK, ST-04, AVT, BRD и IMG реализованы**.
+> Базовая версия — 0.2.1; дальше HIS/ROOM и X.
 > Формат задач: `[ ]` — не сделано, `[x]` — сделано, `[~]` — частично/заблокировано.
 > Порядок выполнения и зависимости — в конце файла.
 
@@ -157,23 +157,23 @@ code points, grid 8, стрелки/Enter/Esc, `role="listbox"`/`option`. Пок
 
 ### Транспорт
 
-- [ ] **IMG-01** Проверить, умеет ли Trystero 0.27 `makeAction` передавать
+- [x] **IMG-01** Проверить, умеет ли Trystero 0.27 `makeAction` передавать
   `ArrayBuffer`/`Uint8Array` без JSON-раздувания. Если нет — base64-чанки.
-- [ ] **IMG-02** Протокол `zhako-attachment`: descriptor
+- [x] **IMG-02** Протокол `zhako-attachment`: descriptor
   `{id, name, mime, size, width, height, sha256, chunks}` + чанки по 16–32 КБ
   с sequence; ACK/таймаут/отмена; максимум 5 МБ.
-- [ ] **IMG-03** Сборка на получателе: буфер по `id`, проверка sha256 и
+- [x] **IMG-03** Сборка на получателе: буфер по `id`, проверка sha256 и
   магических байтов, лимит одновременных загрузок (2–3).
-- [ ] **IMG-04** Ошибки: too-large, bad-type, hash-mismatch, timeout, canceled;
+- [x] **IMG-04** Ошибки: too-large, bad-type, hash-mismatch, timeout, canceled;
   русские сообщения.
 
 ### Выбор и подготовка
 
-- [ ] **IMG-05** Кнопка `ImagePlus`, paste из clipboard, drag-and-drop в
+- [x] **IMG-05** Кнопка `ImagePlus`, paste из clipboard, drag-and-drop в
   composer; accept `image/png,image/jpeg,image/webp,image/gif`; SVG запрещён.
-- [ ] **IMG-06** Проверка magic bytes, MIME и пикселей; max 40 МП; защита от
+- [x] **IMG-06** Проверка magic bytes, MIME и пикселей; max 40 МП; защита от
   decompression bomb.
-- [ ] **IMG-07** Статические: EXIF-orientation, resize до 1920 px, WebP/JPEG
+- [x] **IMG-07** Статические: EXIF-orientation, resize до 1920 px, WebP/JPEG
   quality 0.85, strip metadata. GIF: **не перекодировать**, сохранять анимацию;
   ограничение размера/кадров.
 - [x] **IMG-08** Одно вложение на сообщение, лимит 5 МБ (решено 13.12.2026).
@@ -182,16 +182,32 @@ code points, grid 8, стрелки/Enter/Esc, `role="listbox"`/`option`. Пок
 ### UI
 
 - [ ] **IMG-09** Превью в composer до отправки, прогресс, отмена, повтор.
-- [ ] **IMG-10** Пузырь: thumbnail с `loading="lazy"`, alt = имя файла,
+  Превью и отправка есть; прогресса, отмены и retry нет.
+- [x] **IMG-10** Пузырь: thumbnail с `loading="lazy"`, alt = имя файла,
   клик — lightbox на весь экран, Esc/клик вне.
 - [ ] **IMG-11** GIF: autoplay, пауза по клику; `prefers-reduced-motion` —
   показывать первый кадр/паузу.
-- [ ] **IMG-12** Blob URL lifecycle: revoke при удалении сообщения, выходе,
+- [x] **IMG-12** Blob URL lifecycle: revoke при удалении сообщения, выходе,
   очистке истории; не течь.
-- [ ] **IMG-13** История: сохранять blob в `attachments/<sha256>` и ссылаться
-  из сообщения; чистить orphan при retention.
-- [ ] **IMG-14** Тесты: чанки, hash mismatch, oversized, GIF, paste, drag-drop,
+- [x] **IMG-13** История: сохранять blob в `attachments/<sha256>` и ссылаться
+  из сообщения; чистить orphan при retention. Сохранение/гидрация работают;
+  orphan при trim — ограничение HIS-05, «Очистить всё» удаляет всё.
+- [x] **IMG-14** Тесты: чанки, hash mismatch, oversized, GIF, paste, drag-drop,
   revoke.
+
+**Фактический статус IMG (13.12.2026):** работает одно вложение до 5 МБ:
+PNG/JPEG/WebP/GIF, sniff magic bytes, лимит 40 МП, статические ресайзятся
+до 1920 px и перекодируются в WebP, GIF идёт байт-в-байт. Дескриптор
+передаётся в `ChatWire.attachment`, байты — отдельным бинарным
+`zhako-attachment`; чанки/таймаут — встроенный bulk-транспорт Trystero,
+своего ACK/отмены нет. Получатель проверяет размер, magic и sha256.
+UI: ImagePlus, paste, drag/drop, превью, thumbnail, loading/error,
+lightbox (Esc/клик вне). Проверено на двух Chrome: PNG 400×400, PNG 133 КБ,
+GIF 30×30; lightbox. IMG-13 реализован: вложения сохраняются в историю и
+гидрируются после restart. Decompression-bomb защита добавлена через разбор
+заголовков до decode. Не сделано: прогресс/отмена/retry, пауза GIF и
+`prefers-reduced-motion`, лимит одновременных загрузок. 142 теста.
+Exe 0.2.1: **5 758 976 байт**, SHA256 `C32F3CA1085942C47A5FE1F3A2816E9A94D6A0E591B28DCA575D62B2C1A74654`. Drag/drop работает на всей панели чата (synthetic drop 64×64); для Explorer-файлов окно использует `"dragDropEnabled": false`.
 
 ## 6. Feature 5 — аватарка пользователя
 
@@ -341,23 +357,107 @@ rate limit 2 с, late join и комната 8/8. Аудиослышимость
 
 **ID:** `HIS`. Зависит от ST-01/ST-02, IMG для вложений.
 
-- [ ] **HIS-01** Формат: `history/<roomIdHash>.jsonl`, по строке на сообщение;
+- [x] **HIS-01** Формат: `history/<roomIdHash>.jsonl`, по строке на сообщение;
   `roomIdHash` — blake3, **не** код комнаты.
-- [ ] **HIS-02** Запись: `{id, at, userId, name, text, attachment?}`; свои и
+- [x] **HIS-02** Запись: `{id, at, userId, name, text, attachment?}`; свои и
   чужие; без системных событий (или отдельный тип).
-- [ ] **HIS-03** Чтение при входе в комнату; дедупликация по `id`; показывать
+- [x] **HIS-03** Чтение при входе в комнату; дедупликация по `id`; показывать
   разделитель «История» и не отправлять её пирам.
-- [ ] **HIS-04** Лимиты: 5000 сообщений/комнату, 30 дней или 50 МБ; ротация/
+- [x] **HIS-04** Лимиты: 5000 сообщений/комнату, 30 дней или 50 МБ; ротация/
   trim; настройка retention.
-- [ ] **HIS-05** Вложения: `attachments/<sha256>`; ссылка из сообщения; чистка
-  orphan при trim.
-- [ ] **HIS-06** UI: «Очистить историю этой комнаты», «Очистить всё»,
-  подтверждение; счётчик размера.
+- [x] **HIS-05** Вложения: `attachments/<sha256>`; ссылка из сообщения; чистка
+  orphan при trim/очистке. SQLite `cleanup_attachments` удаляет файлы без
+  ссылок; «Очистить всё» чистит bucket.
+- [x] **HIS-06** UI: «Очистить историю этой комнаты», «Очистить всё»,
+  подтверждение; счётчик размера. Показывает «Текст / Вложения» и число
+  сообщений; очистка делает `VACUUM`.
 - [x] **HIS-07** Приватность: plaintext на диске, с предупреждением в
   настройках; код и имя комнаты могут попасть в `rooms.json` (решено 13.12.2026).
-- [ ] **HIS-08** Браузерный fallback — IndexedDB; Tauri — Rust.
-- [ ] **HIS-09** Тесты: restart, append, corrupt line, trim, dedupe, clear,
+- [ ] **HIS-08** Браузерный fallback — IndexedDB; Tauri — Rust. Сейчас браузерный fallback — localStorage, IndexedDB не реализован.
+- [x] **HIS-09** Тесты: restart, append, corrupt line, trim, dedupe, clear,
   вложения, отсутствие отправки истории пирам.
+
+**Фактический статус HIS (14.12.2026):** история пишется в
+`zhako-data/history/<roomIdHash>.jsonl` рядом с exe, по строке на сообщение
+`{id,at,userId,name,text,attachment?}`. При входе история читается, дедуплицируется
+по `id`, показывается с разделителем «История», повторно пирам не отправляется.
+Лимиты 5000 сообщений / 50 МБ; retention 7/30/90/365 дней; настройки enabled и
+retention; очистка комнаты и полная очистка с подтверждением. Вложения
+сохраняются в `attachments/<sha256>.<ext>` и гидрируются после restart; «Очистить
+всё» удаляет и их. Проверено в release Tauri: сообщение → restart → divider и
+текст; PNG 400×400 → restart → картинка из истории; очистка комнаты удаляет
+JSONL, «Очистить всё» очищает attachments. 142 теста, check 0/0. Ограничения:
+браузерный fallback — localStorage (не IndexedDB, HIS-08); orphan-вложения при
+trim/clear room не чистятся (HIS-05); размер истории в UI не считается (HIS-06);
+GIF-пауза/reduced-motion (IMG-11) и progress/retry отправки не сделаны.
+
+### HIS-10 — SQLite-хранилище истории (решение 14.12.2026)
+
+**Решение:** перейти с JSONL на SQLite. Убрать жёсткий лимит 5000 сообщений;
+хранить до заданного объёма (50/100/200/500/1000 МБ или без лимита).
+Вложения считаются и показываются отдельно от текста. Старый JSONL
+мигрировать один раз и сохранить как резервную копию.
+
+- [x] **HIS-10.1** Зависимость: `rusqlite` с bundled SQLite (точная версия),
+  БД `zhako-data/history.sqlite3` рядом с exe (fallback AppData).
+  Pragmas: `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`,
+  `busy_timeout=5000`.
+- [x] **HIS-10.2** Схема и миграции:
+  `messages(id TEXT PRIMARY KEY, room_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  name TEXT, at INTEGER NOT NULL, text TEXT NOT NULL, attachment_json TEXT)`;
+  индекс `(room_id, at)`; `meta(schema_version)`; зарезервировать `rooms`
+  для ROOM. Версионирование через `PRAGMA user_version`.
+- [x] **HIS-10.3** Rust-команды: `history_init`, `history_append`,
+  `history_page(room, before_at, limit)`, `history_usage`,
+  `history_clear(room)`, `history_clear_all`, `history_trim`.
+  Только parameterized SQL; `room_id` — hash, не код комнаты.
+- [x] **HIS-10.4** Лимиты: `history.maxBytes: 50|100|200|500|1000|0`
+  (0 = без лимита), `history.retentionDays: 7|30|90|365|0` (0 = бессрочно).
+  Удалять самые старые записи; считать реальные UTF-8 байты; проверять
+  лимит при append (с разумным интервалом, не на каждое сообщение).
+- [x] **HIS-10.5** Вложения: метаданные в `attachment_json`, файлы в
+  `attachments/<sha256>.<ext>`. При trim/clear комнаты удалять файлы,
+  на которые больше нет ссылок ни в одной комнате; «Очистить всё» — все.
+  Показывать отдельно: размер текста БД и размер вложений.
+- [x] **HIS-10.6** UI: select объёма, select срока, текущий размер
+  «Текст / Вложения», «Очистить комнату», «Очистить всё»; после очистки
+  `PRAGMA incremental_vacuum` или `VACUUM`, чтобы место реально освобождалось.
+- [x] **HIS-10.7** Пагинация: при входе грузить последние 200 сообщений;
+  кнопка/скролл «Показать более старые» через `before_at`; в памяти держать
+  ограниченное окно, а не всю историю.
+- [x] **HIS-10.8** Миграция: при первом запуске импортировать
+  `history/*.jsonl` в SQLite, дедуплицировать по `id`, не импортировать
+  битые строки; после успеха переименовать файлы в `*.migrated`, не удалять
+  сразу. При ошибке — остаться на JSONL и показать предупреждение.
+- [ ] **HIS-10.9** Тесты: схема/миграция, append/page, trim по байтам,
+  retention, 500 МБ (синтетические записи), clear/refcount вложений,
+  повторное открытие/WAL, повреждённая БД, отсутствие полной перезаписи.
+  Сделано: 5 Rust-тестов (page/trim/body/safe_name), 142 TS-теста, runtime
+  migration/page/usage/clear. Не сделано: 500 МБ, повреждённая БД, WAL-reopen.
+- [x] **HIS-10.10** Документация: README/DESIGN/build-notes/CHANGELOG;
+  размер exe, путь БД, ограничения, инструкция резервной копии.
+
+**Gate HIS-10:**
+- [x] portable: БД рядом с exe, на read-only — AppData;
+- [ ] 500 МБ не приводят к полной перезаписи и долгому старту;
+- [x] старые сообщения удаляются, новые остаются; лимит можно сменить без потери данных (trim проверен unit, UI-лимит сохраняется);
+- [x] текст и вложения показаны раздельно; очистка реально уменьшает файлы;
+- [x] миграция JSONL → SQLite обратима до удаления бэкапа;
+- [x] exe ≤9 МБ, check/tests/fmt/cargo fmt зелёные.
+
+**Фактический статус HIS-10 (14.12.2026):** SQLite `history.sqlite3` работает
+в release. Проверено: сообщение → restart → история; миграция JSONL →
+`.migrated`; 251 сообщение, загрузка 200 + «Показать более старые» → 250;
+usage «Текст / Вложения»; очистка комнаты и всего (`messageCount:0`,
+`textBytes:0`, `attachmentBytes:0`); select показывает 30 дней / 50 МБ.
+Exe **7 518 208 байт**, SHA256 `5C9651B790D7AF14911C9D4B8B4202F3D389DC55710E74EA6D9145134EF99CFF`.
+Ограничения: append-trim только каждые 50 сообщений; 500 МБ и повреждённая
+БД не stress-тестировались; браузерный fallback — localStorage; таблица
+`rooms` оставлена для ROOM.
+
+**Риски:** рост exe на 1–2 МБ; WAL-файлы; повреждение БД при аварийном
+завершении; миграция миллионов старых строк; `VACUUM` на большом файле
+может быть долгим. Для 500–1000 МБ SQLite всё равно предпочтительнее JSONL.
 
 ## 12. Feature 13 — история комнат и названия
 

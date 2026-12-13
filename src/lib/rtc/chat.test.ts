@@ -48,4 +48,23 @@ describe("chat wire", () => {
     expect(isValidChatWire({ id: "id", at: 123, text: " \u0000 " })).toBe(false);
     expect(isValidChatWire({ id: "id", at: 123, text: 42 })).toBe(false);
   });
+
+  it("accepts an attachment with empty text", () => {
+    const attachment = {
+      name: "cat.png",
+      mime: "image/png" as const,
+      size: 100,
+      width: 10,
+      height: 10,
+      sha256: "a".repeat(64),
+    };
+    expect(createChatWire("", 123, "id-2", attachment)).toEqual({
+      id: "id-2",
+      at: 123,
+      text: "",
+      attachment,
+    });
+    expect(isValidChatWire({ id: "id-2", at: 123, text: "", attachment })).toBe(true);
+    expect(createChatWire("", 123, "id-3", { ...attachment, size: 0 })).toBeNull();
+  });
 });

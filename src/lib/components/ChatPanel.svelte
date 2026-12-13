@@ -1,7 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { MessageCircle, Send, Smile, X } from "@lucide/svelte";
+  import { ImagePlus, Loader2, MessageCircle, Send, Smile, X } from "@lucide/svelte";
   import { CHAT_MAX_LENGTH, type ChatMessage } from "../rtc/chat";
+  import {
+    ATTACHMENT_MAX_BYTES,
+    AttachmentError,
+    prepareAttachment,
+    type PreparedAttachment,
+  } from "../chat/attachment";
   import { avatarColor } from "../rtc/avatar";
   import { peerNameFor, selfNameFor } from "../rtc/name";
   import { chat } from "../stores/chat.svelte";
@@ -15,17 +21,29 @@
   import { insertEmoji, pushRecent } from "../chat/emoji";
   import type { EmojiEntry } from "../chat/emoji-data";
 
-  let { onsend }: { onsend: (text: string) => boolean } = $props();
+  let {
+    onsend,
+  }: {
+    onsend: (text: string, attachment?: PreparedAttachment) => Promise<boolean>;
+  } = $props();
 
   let draft = $state("");
   let emojiOpen = $state(false);
+  let prepared = $state<PreparedAttachment | null>(null);
+  let preparing = $state(false);
+  let sending = $state(false);
+  let attachError = $state<string | null>(null);
+  let lightboxUrl = $state<string | null>(null);
+  let fileInput: HTMLInputElement | undefined;
   let listEl: HTMLDivElement | undefined;
   let inputEl: HTMLTextAreaElement | undefined;
   let atBottom = true;
   let lastCount = 0;
   let hasNew = $state(false);
+  let dragging = $state(false);
+  let dragDepth = 0;
 
-  let canSend = $derived(draft.trim().length > 0 && !chat.rateLimited);
+  let canSend = $derived((draft.trim().length > 0 || prepared !== null) && !chat.rateLimited);
 
   onMount(() => {
     scrollToBottom();
@@ -33,6 +51,11 @@
 
     const onKeydown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      if (lightboxUrl) {
+        lightboxUrl = null;
+        event.preventDefault();
+        return;
+      }
       if (emojiOpen) {
         emojiOpen = false;
         event.preventDefault();
@@ -42,7 +65,20 @@
       chat.closePanel();
     };
     window.addEventListener("keydown", onKeydown);
-    return () => window.removeEventListener("keydown", onKeydown);
+
+    const preventFileNavigation = (event: DragEvent) => {
+      if (event.dataTransfer && Array.from(event.dataTransfer.types).includes("Files")) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("dragover", preventFileNavigation);
+    window.addEventListener("drop", preventFileNavigation);
+    return () => {
+      window.removeEventListener("keydown", onKeydown);
+      window.removeEventListener("dragover", preventFileNavigation);
+      window.removeEventListener("drop", preventFileNavigation);
+      if (prepared) URL.revokeObjectURL(prepared.previewUrl);
+    };
   });
 
   $effect(() => {
@@ -72,23 +108,148 @@
     if (atBottom) hasNew = false;
   }
 
-  function send(): void {
-    if (!canSend) return;
-    if (!onsend(draft)) return;
+  async function send(): Promise<void> {
+    if (!canSend || sending) return;
+    sending = true;
+    const attachment = prepared ?? undefined;
+    let ok = false;
+    try {
+      ok = await onsend(draft, attachment);
+    } finally {
+      sending = false;
+    }
+    if (!ok) {
+      if (prepared) URL.revokeObjectURL(prepared.previewUrl);
+      prepared = null;
+      return;
+    }
+    // The chat store now owns the preview URL until the message is removed.
     draft = "";
+    prepared = null;
+    attachError = null;
     atBottom = true;
     hasNew = false;
     void tick().then(scrollToBottom);
   }
 
+  async function loadOlder(): Promise<void> {
+    if (!listEl) return;
+    const before = listEl.scrollHeight;
+    await chat.loadOlder();
+    await tick();
+    if (listEl) listEl.scrollTop += listEl.scrollHeight - before;
+  }
+
   function handleKeydown(event: KeyboardEvent): void {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
-    send();
+    void send();
   }
 
   function handleInput(): void {
     if (chat.error) chat.clearError();
+  }
+
+  function attachmentMessage(error: unknown): string {
+    if (error instanceof AttachmentError) {
+      if (error.code === "too-large") return ru.chat.attachTooLarge;
+      if (error.code === "bad-type") return ru.chat.attachType;
+      if (error.code === "too-many-pixels") return ru.chat.attachPixels;
+    }
+    return ru.chat.attachFailed;
+  }
+
+  async function prepareFile(file: File): Promise<void> {
+    if (preparing) return;
+    if (file.size > ATTACHMENT_MAX_BYTES) {
+      attachError = ru.chat.attachTooLarge;
+      return;
+    }
+    preparing = true;
+    attachError = null;
+    try {
+      const next = await prepareAttachment(file);
+      if (prepared) URL.revokeObjectURL(prepared.previewUrl);
+      prepared = next;
+      void tick().then(() => inputEl?.focus());
+    } catch (error) {
+      attachError = attachmentMessage(error);
+    } finally {
+      preparing = false;
+    }
+  }
+
+  function onFileChange(event: Event): void {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) void prepareFile(file);
+  }
+
+  function onPaste(event: ClipboardEvent): void {
+    const file = Array.from(event.clipboardData?.files ?? []).find((item) =>
+      item.type.startsWith("image/"),
+    );
+    if (!file) return;
+    event.preventDefault();
+    void prepareFile(file);
+  }
+
+  function isFileDrag(event: DragEvent): boolean {
+    const transfer = event.dataTransfer;
+    if (!transfer) return false;
+    return (
+      Array.from(transfer.types ?? []).includes("Files") ||
+      (transfer.items ? Array.from(transfer.items).some((item) => item.kind === "file") : false)
+    );
+  }
+
+  function onDragEnter(event: DragEvent): void {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    dragDepth += 1;
+    dragging = true;
+  }
+
+  function onDragOver(event: DragEvent): void {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  }
+
+  function onDragLeave(event: DragEvent): void {
+    if (!dragging) return;
+    event.preventDefault();
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) dragging = false;
+  }
+
+  function onDrop(event: DragEvent): void {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragDepth = 0;
+    dragging = false;
+    const file =
+      Array.from(event.dataTransfer?.files ?? []).find((item) => item.type.startsWith("image/")) ??
+      event.dataTransfer?.files?.[0];
+    if (file) void prepareFile(file);
+  }
+
+  function removeAttachment(): void {
+    if (prepared) URL.revokeObjectURL(prepared.previewUrl);
+    prepared = null;
+    attachError = null;
+  }
+
+  function openImage(url: string | null | undefined): void {
+    if (url) lightboxUrl = url;
+  }
+
+  function formatSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} Б`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
   }
 
   function chooseEmoji(entry: EmojiEntry): void {
@@ -114,6 +275,7 @@
   }
 
   function messageName(message: ChatMessage): string {
+    if (message.name) return message.name;
     if (message.self) return selfNameFor(settings.values.displayName).name;
     const peer = session.peers.find((item) => item.userId === message.userId);
     return peer?.name ?? peerNameFor(message.userId, "").name;
@@ -137,9 +299,23 @@
 </script>
 
 <aside
-  class="absolute inset-y-0 right-0 z-20 flex h-full w-[min(320px,100%)] flex-col border-l border-z-hairline bg-z-surface-1 sm:static sm:w-[300px] sm:shrink-0"
+  class="absolute inset-y-0 right-0 z-20 flex h-full w-[min(320px,100%)] flex-col border-l border-z-hairline bg-z-surface-1 sm:relative sm:w-[300px] sm:shrink-0"
   aria-label={ru.chat.title}
+  ondragenter={onDragEnter}
+  ondragover={onDragOver}
+  ondragleave={onDragLeave}
+  ondrop={onDrop}
 >
+  {#if dragging}
+    <div
+      class="pointer-events-none absolute inset-0 z-30 grid place-items-center border-2 border-dashed border-z-primary bg-z-canvas/90 p-6 text-center"
+    >
+      <div>
+        <ImagePlus size={28} class="mx-auto text-z-primary" />
+        <p class="mt-3 text-[13px] font-medium leading-[1.4] text-z-ink">{ru.chat.attachDrop}</p>
+      </div>
+    </div>
+  {/if}
   <header class="flex h-14 shrink-0 items-center gap-2 border-b border-z-hairline px-4">
     <div class="min-w-0">
       <h2 class="text-[14px] font-semibold leading-[1.4] tracking-[-0.1px] text-z-ink">
@@ -172,7 +348,29 @@
         </div>
       {:else}
         <div class="space-y-3">
-          {#each chat.messages as message (message.id)}
+          {#if chat.historyHasMore}
+            <div class="pb-1 text-center">
+              <button
+                type="button"
+                class="rounded-full border border-z-hairline bg-z-surface-2 px-3 py-1 text-[11px] text-z-ink-muted transition-colors hover:bg-z-surface-3 disabled:cursor-wait disabled:opacity-60"
+                disabled={chat.historyLoadingOlder}
+                onclick={() => void loadOlder()}
+              >
+                {chat.historyLoadingOlder ? ru.chat.loadingOlder : ru.chat.loadOlder}
+              </button>
+            </div>
+          {/if}
+          {#each chat.messages as message, index (message.id)}
+            {#if message.historical && (index === 0 || !chat.messages[index - 1]?.historical)}
+              <div
+                class="flex items-center gap-2 py-1 text-[10px] uppercase tracking-[0.08em] text-z-ink-tertiary"
+                aria-label={ru.chat.historyDivider}
+              >
+                <span class="h-px flex-1 bg-z-hairline"></span>
+                <span>{ru.chat.historyDivider}</span>
+                <span class="h-px flex-1 bg-z-hairline"></span>
+              </div>
+            {/if}
             <div class="flex items-end gap-2 {message.self ? 'justify-end' : 'justify-start'}">
               {#if !message.self}
                 <div
@@ -205,14 +403,47 @@
                     {formatTime(message.at)}
                   </time>
                 </div>
-                <p
-                  class="whitespace-pre-wrap break-words rounded-z-md border px-2.5 py-1.5 text-[13px] leading-[1.5] text-z-ink {message.self
+                <div
+                  class="overflow-hidden rounded-z-md border text-[13px] leading-[1.5] text-z-ink {message.self
                     ? 'border-z-primary/25 bg-z-primary/10'
                     : 'border-z-hairline bg-z-surface-2'}"
                   aria-label={ru.chat.messageFrom(messageName(message))}
                 >
-                  <LinkText text={message.text} />
-                </p>
+                  {#if message.text}
+                    <p class="whitespace-pre-wrap break-words px-2.5 py-1.5">
+                      <LinkText text={message.text} />
+                    </p>
+                  {/if}
+                  {#if message.attachment}
+                    {#if message.attachmentState === "ready" && message.attachmentUrl}
+                      <button
+                        type="button"
+                        class="block max-w-full p-1"
+                        onclick={() => openImage(message.attachmentUrl)}
+                        aria-label={message.attachment.name}
+                        title={message.attachment.name}
+                      >
+                        <img
+                          src={message.attachmentUrl}
+                          alt={message.attachment.name}
+                          loading="lazy"
+                          class="max-h-[220px] max-w-full rounded-[4px] object-contain"
+                        />
+                      </button>
+                    {:else if message.attachmentState === "error"}
+                      <p class="px-2.5 py-1.5 text-[11px] text-z-danger">
+                        {ru.chat.attachmentError}
+                      </p>
+                    {:else}
+                      <p
+                        class="flex items-center gap-2 px-2.5 py-1.5 text-[11px] text-z-ink-subtle"
+                      >
+                        <Loader2 size={12} class="animate-spin" />
+                        {ru.chat.attachmentLoading}
+                      </p>
+                    {/if}
+                  {/if}
+                </div>
               </div>
             </div>
           {/each}
@@ -244,7 +475,54 @@
       </p>
     {/if}
 
+    {#if preparing || prepared || attachError}
+      <div
+        class="mb-2 flex items-center gap-2 rounded-z-md border border-z-hairline bg-z-surface-2 p-1.5"
+        aria-live="polite"
+      >
+        {#if preparing}
+          <span class="grid h-12 w-12 shrink-0 place-items-center rounded-[4px] bg-z-surface-3">
+            <Loader2 size={16} class="animate-spin text-z-ink-subtle" />
+          </span>
+          <p class="min-w-0 flex-1 text-[11px] text-z-ink-subtle">{ru.chat.attachPreparing}</p>
+        {:else if prepared}
+          <img
+            src={prepared.previewUrl}
+            alt=""
+            class="h-12 w-12 shrink-0 rounded-[4px] object-cover"
+          />
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-[12px] font-medium text-z-ink">{prepared.meta.name}</p>
+            <p class="text-[10px] text-z-ink-tertiary">
+              {prepared.meta.width}×{prepared.meta.height} · {formatSize(prepared.meta.size)}
+            </p>
+          </div>
+          <IconButton label={ru.chat.attachRemove} size="sm" onclick={removeAttachment}>
+            <X size={15} />
+          </IconButton>
+        {:else if attachError}
+          <p class="min-w-0 flex-1 text-[11px] leading-[1.4] text-z-danger" role="alert">
+            {attachError}
+          </p>
+          <IconButton label={ru.chat.attachRemove} size="sm" onclick={() => (attachError = null)}>
+            <X size={15} />
+          </IconButton>
+        {/if}
+      </div>
+    {/if}
+
+    <input
+      bind:this={fileInput}
+      type="file"
+      accept="image/png,image/jpeg,image/webp,image/gif"
+      class="hidden"
+      onchange={onFileChange}
+    />
+
     <div class="flex items-end gap-2">
+      <IconButton label={ru.chat.attach} disabled={preparing} onclick={() => fileInput?.click()}>
+        <ImagePlus size={17} />
+      </IconButton>
       <div class="relative shrink-0" data-emoji-toggle>
         <IconButton
           label={ru.emoji.open}
@@ -272,11 +550,38 @@
         class="min-h-10 flex-1 resize-none rounded-z-md border border-z-hairline bg-z-surface-2 px-3 py-2 text-[13px] leading-[1.5] text-z-ink placeholder:text-z-ink-tertiary focus:border-z-primary focus-visible:border-z-primary"
         style="outline: none;"
         onkeydown={handleKeydown}
-        oninput={handleInput}></textarea>
-      <IconButton label={ru.chat.send} disabled={!canSend} onclick={send}>
+        oninput={handleInput}
+        onpaste={onPaste}></textarea>
+      <IconButton label={ru.chat.send} disabled={!canSend || sending} onclick={() => void send()}>
         <Send size={17} />
       </IconButton>
     </div>
     <p class="mt-1.5 text-[10px] leading-[1.4] text-z-ink-tertiary">{ru.chat.hint}</p>
   </div>
+
+  {#if lightboxUrl}
+    <div
+      class="fixed inset-0 z-50 flex items-center justify-center bg-z-canvas/95 p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label={ru.chat.lightboxClose}
+      tabindex="-1"
+    >
+      <button
+        type="button"
+        class="absolute inset-0 cursor-default"
+        aria-label={ru.chat.lightboxClose}
+        onclick={() => (lightboxUrl = null)}
+      ></button>
+      <button
+        type="button"
+        class="absolute right-4 top-4 z-20 grid h-9 w-9 place-items-center rounded-full bg-z-surface-2 text-z-ink ring-1 ring-z-hairline-strong transition-colors duration-[120ms] hover:bg-z-surface-3"
+        aria-label={ru.chat.lightboxClose}
+        onclick={() => (lightboxUrl = null)}
+      >
+        <X size={18} />
+      </button>
+      <img src={lightboxUrl} alt="" class="relative z-10 max-h-full max-w-full object-contain" />
+    </div>
+  {/if}
 </aside>

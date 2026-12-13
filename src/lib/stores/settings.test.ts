@@ -41,7 +41,11 @@ describe("settings migration", () => {
     expect(value.sounds).toEqual(DEFAULT_SOUND_SETTINGS);
     expect(value.emoji.recent).toEqual([]);
     expect(value.rooms).toEqual([]);
-    expect(value.history).toEqual({ enabled: true, retentionDays: 1 });
+    expect(value.history).toEqual({
+      enabled: true,
+      retentionDays: 30,
+      maxBytes: 50 * 1024 * 1024,
+    });
     expect(value.avatar).toEqual({ path: "", hash: "" });
     expect(value.links.openExternal).toBe(true);
   });

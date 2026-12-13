@@ -62,7 +62,7 @@ export type SettingsValues = {
   sounds: SoundSettings;
   emoji: { recent: string[] };
   rooms: RoomHistoryEntry[];
-  history: { enabled: boolean; retentionDays: number };
+  history: { enabled: boolean; retentionDays: number; maxBytes: number };
   avatar: { path: string; hash: string };
   links: { openExternal: boolean };
   soundboard: { sounds: UserSoundRef[]; volume: number };
@@ -79,7 +79,7 @@ const DEFAULTS: SettingsValues = {
   sounds: { ...DEFAULT_SOUND_SETTINGS },
   emoji: { recent: [] },
   rooms: [],
-  history: { enabled: true, retentionDays: 30 },
+  history: { enabled: true, retentionDays: 30, maxBytes: 50 * 1024 * 1024 },
   avatar: { path: "", hash: "" },
   links: { openExternal: true },
   soundboard: { sounds: [], volume: 70 },
@@ -210,6 +210,22 @@ export function normalizeRooms(value: unknown): RoomHistoryEntry[] {
     .slice(0, 50);
 }
 
+export const HISTORY_SIZE_MB = [0, 50, 100, 200, 500, 1000] as const;
+export const HISTORY_DAY_OPTIONS = [0, 7, 30, 90, 365] as const;
+
+export function normalizeHistoryDays(value: unknown): number {
+  const days = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : 30;
+  if (days === 0) return 0;
+  return (HISTORY_DAY_OPTIONS as readonly number[]).includes(days) ? days : 30;
+}
+
+export function normalizeHistoryMaxBytes(value: unknown): number {
+  const mb =
+    typeof value === "number" && Number.isFinite(value) ? Math.round(value / (1024 * 1024)) : 50;
+  const safe = (HISTORY_SIZE_MB as readonly number[]).includes(mb) ? mb : 50;
+  return safe * 1024 * 1024;
+}
+
 /** Migrates a persisted (possibly old or corrupt) settings object. */
 export function normalizeSettingsValues(
   saved: Partial<SettingsValues> | null | undefined,
@@ -226,10 +242,8 @@ export function normalizeSettingsValues(
     rooms: normalizeRooms(value.rooms),
     history: {
       enabled: bool(value.history?.enabled, DEFAULTS.history.enabled),
-      retentionDays: Math.min(
-        3650,
-        Math.max(1, Math.round(value.history?.retentionDays ?? DEFAULTS.history.retentionDays)),
-      ),
+      retentionDays: normalizeHistoryDays(value.history?.retentionDays),
+      maxBytes: normalizeHistoryMaxBytes(value.history?.maxBytes),
     },
     avatar: {
       path: typeof value.avatar?.path === "string" ? value.avatar.path : "",

@@ -56,7 +56,7 @@ export const ru = {
   },
   chat: {
     title: "Чат",
-    subtitle: "Только текущая сессия",
+    subtitle: "Сообщения этой комнаты",
     open: "Открыть чат",
     close: "Закрыть чат",
     placeholder: "Сообщение…",
@@ -66,6 +66,21 @@ export const ru = {
     messageFrom: (name: string) => `Сообщение от ${name}`,
     rateLimited: "Слишком часто. Подождите пару секунд.",
     sendFailed: "Не удалось отправить сообщение.",
+    attach: "Прикрепить изображение",
+    attachDrop: "Отпустите изображение, чтобы прикрепить",
+    attachRemove: "Убрать изображение",
+    attachPreparing: "Обработка изображения…",
+    attachTooLarge: "Изображение больше 5 МБ.",
+    attachType: "Поддерживаются PNG, JPEG, WebP и GIF.",
+    attachPixels: "Слишком большое изображение.",
+    attachFailed: "Не удалось обработать изображение.",
+    attachmentSendFailed: "Сообщение отправлено, но изображение — нет.",
+    attachmentLoading: "Изображение загружается…",
+    attachmentError: "Не удалось загрузить изображение.",
+    lightboxClose: "Закрыть изображение",
+    historyDivider: "История",
+    loadOlder: "Показать более старые",
+    loadingOlder: "Загружаю…",
     hint: "Enter — отправить, Shift+Enter — новая строка",
     newMessages: "Новые сообщения",
     unread: (count: number) => `Непрочитанных сообщений: ${count}`,
@@ -219,6 +234,40 @@ export const ru = {
     hotkeyChanged: (keys: string) => `Push-to-talk: ${keys}`,
     hotkeyFailed: "Не удалось назначить сочетание — возможно, оно занято.",
     hotkeyModifier: "Добавьте Ctrl, Alt или Shift.",
+    cancel: "Отмена",
+    historyTitle: "История чата",
+    historyHint:
+      "Сообщения этой комнаты сохраняются локально в открытом виде. История не отправляется другим участникам.",
+    historyRetention: "Хранить",
+    historyDays: (days: number) => `${days} дней`,
+    historyForever: "Бессрочно",
+    historySize: "Объём текста",
+    historyUnlimited: "Без лимита",
+    historyTextSize: "Текст",
+    historyAttachmentsSize: "Вложения",
+    historyCount: (count: number) => {
+      const mod10 = count % 10;
+      const mod100 = count % 100;
+      const word =
+        mod10 === 1 && mod100 !== 11
+          ? "сообщение"
+          : mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)
+            ? "сообщения"
+            : "сообщений";
+      return `${count} ${word} в истории`;
+    },
+    historyClearRoom: "Очистить эту комнату",
+    historyClearAll: "Очистить всё",
+    historyClearRoomTitle: "Очистить историю комнаты?",
+    historyClearRoomBody:
+      "Записи истории этой комнаты будут удалены с этого компьютера. Текущая сессия останется открытой; вложения, на которые больше нет ссылок, тоже удалятся.",
+    historyClearAllTitle: "Очистить всю историю?",
+    historyClearAllBody:
+      "Будут удалены истории всех комнат и сохранённые вложения на этом компьютере. Отменить это нельзя.",
+    historyClearConfirm: "Очистить",
+    historyClearedRoom: "История комнаты очищена",
+    historyClearedAll: "Вся история очищена",
+    historyClearFailed: "Не удалось очистить историю",
     reset: "Сбросить настройки",
     resetConfirm: "Точно сбросить?",
     resetDone: "Настройки сброшены",

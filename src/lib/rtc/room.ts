@@ -61,6 +61,7 @@ export type RoomHandlers = {
   onAvatar: (userId: string, wire: AvatarWire) => void;
   onPresence: (userId: string, presence: RoomPresence) => void;
   onChat: (userId: string, wire: ChatWire) => void;
+  onAttachment: (userId: string, packet: Uint8Array | ArrayBuffer) => void;
   onError: (error: RoomError) => void;
 };
 
@@ -77,6 +78,7 @@ export class ZhakoRoom {
     private readonly unsubs: Array<() => void>,
     private readonly presenceState: UserState<RoomPresence>,
     private readonly chatAction: MessageAction<ChatWire>,
+    private readonly attachmentAction: MessageAction<Uint8Array>,
     private readonly screenState: UserState<ScreenState>,
     private readonly soundboardAction: MessageAction<SoundboardEvent>,
     private readonly avatarAction: MessageAction<AvatarWire>,
@@ -126,6 +128,7 @@ export class ZhakoRoom {
     const initialPresence = presenceFrom({ muted: initialMuted, name: initialName });
     const presenceState = room.makeUserState<RoomPresence>("zhako-presence", initialPresence);
     const chatAction = room.makeAction<ChatWire>("zhako-chat");
+    const attachmentAction = room.makeAction<Uint8Array>("zhako-attachment");
     const soundboardAction = room.makeAction<SoundboardEvent>("zhako-soundboard");
     const avatarAction = room.makeAction<AvatarWire>("zhako-avatar");
     const screenState = room.makeUserState<ScreenState>("zhako-screen", {
@@ -191,6 +194,13 @@ export class ZhakoRoom {
       chatAction.onMessage((wire, { userId }) => {
         if (userId !== self.userId) handlers.onChat(userId, wire);
       }),
+      attachmentAction.onMessage((packet, { userId }) => {
+        if (userId === self.userId) return;
+        const data: unknown = packet;
+        if (data instanceof Uint8Array || data instanceof ArrayBuffer) {
+          handlers.onAttachment(userId, data);
+        }
+      }),
       soundboardAction.onMessage((event, { userId }) => {
         if (userId === self.userId) return;
         const normalized = normalizeSoundboardEvent(event);
@@ -230,6 +240,7 @@ export class ZhakoRoom {
       unsubs,
       presenceState,
       chatAction,
+      attachmentAction,
       screenState,
       soundboardAction,
       avatarAction,
@@ -273,6 +284,11 @@ export class ZhakoRoom {
   /** Sends an ephemeral chat message to every connected peer. */
   async sendChat(wire: ChatWire): Promise<void> {
     await this.chatAction.send(wire);
+  }
+
+  /** Sends an attachment packet built by `encodeAttachmentPacket`. */
+  async sendAttachment(packet: Uint8Array): Promise<void> {
+    await this.attachmentAction.send(packet);
   }
 
   /**
