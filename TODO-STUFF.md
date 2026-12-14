@@ -377,6 +377,8 @@ rate limit 2 с, late join и комната 8/8. Аудиослышимость
 
 **Фактический статус (13.12.2026):** `assets/app-icon.svg` — тёмный rounded-square с геометрическим жако (акцент `#5e6ad2`, светлый клюв, глаз). Иконки пересобраны через `npx tauri icon`; логотип 32px добавлен на join-экран. Скриншот `.artifacts/avatar-join.png`. Exe 5 750 272 байта (в бюджете); контраст клюва/глаза высокий. Для обновления иконки в exe пришлось перезапустить `tauri-build` через mtime `build.rs` — инкрементальная сборка держала старый Windows-ресурс.
 
+**Обновление (15.12.2026):** логотип заменён на новый (автор — [knbik](https://github.com/knbik), исходники в `.artifacts/zhako-new-logo/`): `assets/app-icon.png` (1100×1100, прозрачные скруглённые углы) → все иконки `src-tauri/icons/*` через `npx tauri icon`; `src/lib/assets/zhako-logo.png` (128×128) используется компонентом `ZhakoLogo.svelte` на join-экране. Старый `assets/app-icon.svg` удалён. Windows-ресурс иконки обновился только после touch `src-tauri/build.rs` и повторной сборки (проверено `ExtractAssociatedIcon`: новая иконка 32×32). Exe 8 902 144 байта (8.49 MiB), SHA256 `6E9B84150405D5BEFE9AAAEB5B3EAF734F4D7C699B48DCF47961E845D1476A8B`; 191 тест, check 0/0, fmt clean.
+
 ## 10. Feature 11 — звук в screen share (вынесено)
 
 Не дублируется здесь: этап B уже расписан в `TODO-SHARESCREEN.md`

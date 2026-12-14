@@ -1,6 +1,6 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-14. Этап: **0.5.1; SQLite-история, комнаты, soundboard, аватарки, вложения, IMG-полировка, звук при шаринге экрана, диагностика экрана, изменяемые панели чата/soundboard/музыки, фоновая музыка с CC0-атмосферой и UI-полировка (поиск комнат, широкие настройки)**.
+Обновлено: 2026-12-15. Этап: **0.5.2; SQLite-история, комнаты, soundboard, аватарки, вложения, IMG-полировка, звук при шаринге экрана, диагностика экрана, изменяемые панели чата/soundboard/музыки, фоновая музыка с CC0-атмосферой, UI-полировка (поиск комнат, широкие настройки) и новый логотип zhako**.
 
 ## Окружение
 
@@ -470,6 +470,15 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Тесты: `panel-width.test.ts` расширен (music/soundboard bounds, toggle, `isPanelWide`), `settings.test.ts` — дефолты/clamp/невалидные значения; всего **191 тест / 30 файлов**, `check` 0/0, Prettier/cargo fmt clean.
 - Release build **0.5.1** успешен (Rust release 1m 55s): JS **504.67 kB** (gzip 164.40), CSS **40.64 kB** (gzip 10.39); Vite warning о чанке >500 kB — не ошибка. Exe: `F:\zhako\src-tauri\target\release\zhako.exe`, **8 848 384 байта (8.44 MiB / 8.85 МБ)**, SHA256 `9D2429B84864745E7B37099DC7235D15B566BA0F3757E335FA1F2122AE4FCA2D`; бюджет ≤9 МБ соблюдён.
 - Tauri release smoke (WebView2, CDP 9810, окно 720 px): диалог настроек 560 px, `innerWidth 720`; музыка 320 px → клавиша ← 336 px → «Развернуть» клампится к 360 px (max = 720 − 360), кнопка expand остаётся. После теста `musicWidth` в `target/release/zhako-settings.json` возвращён на 320.
+
+## Новый логотип (15.12.2026)
+
+- Исходники от пользователя в `.artifacts/zhako-new-logo/`; автор изображения — [knbik](https://github.com/knbik), указан в `README.md`. Для исходника взят `zhakoicon.png` (1100×1100, ARGB, скруглённые прозрачные углы) → `assets/app-icon.png`; старый `assets/app-icon.svg` удалён.
+- `npx tauri icon assets/app-icon.png` пересобрал все `src-tauri/icons/*` (Windows square/Store, 32/64/128/128@2x, `icon.ico`, `icon.icns`, Android, iOS).
+- `ZhakoLogo.svelte` теперь рендерит PNG: `src/lib/assets/zhako-logo.png` (128×128, 14.55 kB в сборке) вместо инлайнового SVG; на join-экране логотип 32×32.
+- Первая release-сборка не обновила Windows-ресурс иконки (инкрементальный `tauri-build` держал старый `.ico`); после обновления mtime `src-tauri/build.rs` и повторной сборки `ExtractAssociatedIcon` из exe показал новую иконку 32×32 (скриншот `.artifacts/logo-exe-icon.png`), join-экран — `.artifacts/logo-join.png`.
+- Проверки: `check` 0/0, **191 тест / 30 файлов**, Prettier/cargo fmt clean. Сборка с новым лого до бампа версии: exe **8 902 144 байта (8.49 MiB)**, SHA256 `6E9B84150405D5BEFE9AAAEB5B3EAF734F4D7C699B48DCF47961E845D1476A8B`; JS 504.00 kB (gzip 163.99), CSS 40.64 kB (gzip 10.39).
+- Релиз **0.5.2** (15.12.2026): версия поднята в `package.json`/`package-lock.json`, `src-tauri/Cargo.toml`/`Cargo.lock`, `tauri.conf.json`, fallback `ru.ts`; CHANGELOG `[0.5.2]` (новый логотип от knbik), README (иконка указывает на `src/lib/assets/zhako-logo.png`, автор логотипа, тег `v0.5.2`). Release build успешен (Rust release 2m 07s): exe **8 902 144 байта**, SHA256 `2C724A5F967B62840F5200CDDF9BE1ED6DC4B9735D729C92C6C89FAF0A79A6CB`, FileVersion/ProductVersion 0.5.2; иконка из exe — новая 32×32 (`.artifacts/logo-exe-icon-052.png`); JS 504.00 kB (gzip 163.99), CSS 40.64 kB (gzip 10.39).
 
 ## Известные проблемы и ограничения M3–M5
 

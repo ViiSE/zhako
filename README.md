@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src-tauri/icons/128x128.png" width="96" height="96" alt="Логотип zhako">
+  <img src="src/lib/assets/zhako-logo.png" width="96" height="96" alt="Логотип zhako">
 </p>
 
 <h1 align="center">zhako</h1>
@@ -79,8 +79,8 @@ npm run tauri dev
 Релиз создаётся по тегу `v*`:
 
 ```powershell
-git tag v0.5.1
-git push origin v0.5.1
+git tag v0.5.2
+git push origin v0.5.2
 ```
 
 CI и release-workflow собирают portable exe, считают SHA256 и прикрепляют файл
@@ -89,6 +89,10 @@ CI и release-workflow собирают portable exe, считают SHA256 и �
 
 Архитектура и заметки: [docs/path-a.md](docs/path-a.md),
 [DESIGN.md](DESIGN.md), [docs/build-notes.md](docs/build-notes.md).
+
+## Автор логотипа
+
+Изображение логотипа zhako создал [knbik](https://github.com/knbik).
 
 ## Лицензия
 

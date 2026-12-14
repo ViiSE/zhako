@@ -2,6 +2,12 @@
 
 All notable changes to zhako are documented here.
 
+## [0.5.2] - 2026-12-15
+
+### Changed
+
+- New zhako logo by [knbik](https://github.com/knbik) for the app icon, window icon, join screen and README.
+
 ## [0.5.1] - 2026-12-14
 
 ### Added
