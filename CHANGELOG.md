@@ -2,6 +2,18 @@
 
 All notable changes to zhako are documented here.
 
+## [0.4.2] - 2026-12-14
+
+### Added
+
+- Resizable chat panel: 280-640 px, drag handle, keyboard arrows/Home/End, expand/collapse button (320 ↔ 520), persisted width in settings.
+- Copy button on text messages: copies the full raw text (including line breaks) via clipboard API with a `execCommand` fallback and a 1.5-second check confirmation.
+- Screen stage size presets for presenters and viewers: smaller (520 px), larger (760 px) and full area; the existing native fullscreen button remains unchanged.
+
+### Changed
+
+- The soundboard button toggles its panel (a second press closes it), and opening chat closes the soundboard.
+
 ## [0.4.1] - 2026-12-14
 
 ### Added

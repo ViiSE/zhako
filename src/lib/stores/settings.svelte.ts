@@ -4,6 +4,7 @@ import { normalizeDisplayName } from "../rtc/name";
 import { DEFAULT_NOISE_MODE, normalizeNoiseMode, type NoiseMode } from "../rtc/noise";
 import { SOUND_CUES, type SoundCue } from "../audio/sound-policy";
 import { DEFAULT_PTT_SHORTCUT } from "../rtc/ptt-shortcut";
+import { CHAT_WIDTH_DEFAULT, clampChatWidth } from "../chat/panel-width";
 
 export type CustomSoundRef = {
   /** File name inside the sounds bucket, never an absolute path. */
@@ -59,6 +60,7 @@ export type SettingsValues = {
   lastCode: string;
   noiseMode: NoiseMode;
   displayName: string;
+  chatWidth: number;
   sounds: SoundSettings;
   emoji: { recent: string[] };
   rooms: RoomHistoryEntry[];
@@ -77,6 +79,7 @@ const DEFAULTS: SettingsValues = {
   lastCode: "",
   noiseMode: DEFAULT_NOISE_MODE,
   displayName: "",
+  chatWidth: CHAT_WIDTH_DEFAULT,
   sounds: { ...DEFAULT_SOUND_SETTINGS },
   emoji: { recent: [] },
   rooms: [],
@@ -239,6 +242,7 @@ export function normalizeSettingsValues(
     schemaVersion: 2,
     noiseMode: normalizeNoiseMode(value.noiseMode),
     displayName: normalizeDisplayName(value.displayName),
+    chatWidth: clampChatWidth(value.chatWidth, 1280),
     sounds: normalizeSoundSettings(value.sounds),
     emoji: { recent: normalizeRecentEmoji(value.emoji?.recent) },
     rooms: normalizeRooms(value.rooms),

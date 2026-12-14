@@ -1,6 +1,18 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { ImagePlus, Loader2, MessageCircle, RotateCcw, Send, Smile, X } from "@lucide/svelte";
+  import {
+    Check,
+    Copy,
+    ImagePlus,
+    Loader2,
+    Maximize2,
+    MessageCircle,
+    Minimize2,
+    RotateCcw,
+    Send,
+    Smile,
+    X,
+  } from "@lucide/svelte";
   import { CHAT_MAX_LENGTH, type ChatMessage } from "../rtc/chat";
   import {
     ATTACHMENT_MAX_BYTES,
@@ -21,6 +33,13 @@
   import LinkText from "./LinkText.svelte";
   import { insertEmoji, pushRecent } from "../chat/emoji";
   import type { EmojiEntry } from "../chat/emoji-data";
+  import {
+    CHAT_WIDTH_DEFAULT,
+    CHAT_WIDTH_MIN,
+    clampChatWidth,
+    maxChatWidth,
+    toggleChatWidth,
+  } from "../chat/panel-width";
 
   let {
     onsend,
@@ -45,6 +64,12 @@
   let hasNew = $state(false);
   let dragging = $state(false);
   let dragDepth = 0;
+  let panelWidth = $state(clampChatWidth(settings.values.chatWidth, window.innerWidth));
+  let resizing = $state(false);
+  let resizeStartX = 0;
+  let resizeStartWidth = 0;
+  let copiedId = $state<string | null>(null);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   let canSend = $derived((draft.trim().length > 0 || prepared !== null) && !chat.rateLimited);
 
@@ -81,6 +106,8 @@
       window.removeEventListener("dragover", preventFileNavigation);
       window.removeEventListener("drop", preventFileNavigation);
       if (prepared) URL.revokeObjectURL(prepared.previewUrl);
+      if (copyTimer) clearTimeout(copyTimer);
+      document.body.style.userSelect = "";
     };
   });
 
@@ -103,6 +130,89 @@
   function scrollToBottom(): void {
     if (!listEl) return;
     listEl.scrollTop = listEl.scrollHeight;
+  }
+
+  function setPanelWidth(next: number): void {
+    panelWidth = clampChatWidth(next, window.innerWidth);
+    void settings.update({ chatWidth: panelWidth });
+  }
+
+  function currentMaxWidth(): number {
+    return maxChatWidth(window.innerWidth);
+  }
+
+  function beginResize(event: PointerEvent): void {
+    if (window.innerWidth < 640) return;
+    event.preventDefault();
+    resizing = true;
+    resizeStartX = event.clientX;
+    resizeStartWidth = panelWidth;
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    document.body.style.userSelect = "none";
+  }
+
+  function moveResize(event: PointerEvent): void {
+    if (!resizing) return;
+    panelWidth = clampChatWidth(
+      resizeStartWidth + (resizeStartX - event.clientX),
+      window.innerWidth,
+    );
+  }
+
+  function endResize(event: PointerEvent): void {
+    if (!resizing) return;
+    resizing = false;
+    const target = event.currentTarget as HTMLElement | null;
+    try {
+      if (target?.hasPointerCapture(event.pointerId)) {
+        target.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Pointer capture can be lost when the window closes mid-drag.
+    }
+    document.body.style.userSelect = "";
+    void settings.update({ chatWidth: panelWidth });
+  }
+
+  function resizeKeydown(event: KeyboardEvent): void {
+    const step = event.shiftKey ? 64 : 16;
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      setPanelWidth(panelWidth + step);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      setPanelWidth(panelWidth - step);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      setPanelWidth(CHAT_WIDTH_DEFAULT);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      setPanelWidth(currentMaxWidth());
+    }
+  }
+
+  async function copyMessage(message: ChatMessage): Promise<void> {
+    if (!message.text) return;
+    try {
+      await navigator.clipboard.writeText(message.text);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = message.text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      if (!ok) return;
+    }
+    copiedId = message.id;
+    if (copyTimer) clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => {
+      copiedId = null;
+      copyTimer = undefined;
+    }, 1500);
   }
 
   function handleScroll(): void {
@@ -307,13 +417,38 @@
 </script>
 
 <aside
-  class="absolute inset-y-0 right-0 z-20 flex h-full w-[min(320px,100%)] flex-col border-l border-z-hairline bg-z-surface-1 sm:relative sm:w-[300px] sm:shrink-0"
+  class="absolute inset-y-0 right-0 z-20 flex h-full w-[min(320px,100%)] flex-col border-l border-z-hairline bg-z-surface-1 sm:relative sm:w-[var(--chat-width)] sm:shrink-0"
+  style="--chat-width: {panelWidth}px"
   aria-label={ru.chat.title}
   ondragenter={onDragEnter}
   ondragover={onDragOver}
   ondragleave={onDragLeave}
   ondrop={onDrop}
 >
+  <button
+    type="button"
+    role="slider"
+    aria-orientation="vertical"
+    aria-label={ru.chat.resize}
+    aria-valuemin={CHAT_WIDTH_MIN}
+    aria-valuemax={currentMaxWidth()}
+    aria-valuenow={panelWidth}
+    tabindex="0"
+    class="group absolute inset-y-0 -left-1.5 z-30 hidden w-3 cursor-col-resize touch-none outline-none sm:block {resizing
+      ? 'bg-z-primary/20'
+      : ''}"
+    onpointerdown={beginResize}
+    onpointermove={moveResize}
+    onpointerup={endResize}
+    onpointercancel={endResize}
+    onkeydown={resizeKeydown}
+    ondblclick={() => setPanelWidth(CHAT_WIDTH_DEFAULT)}
+  >
+    <span
+      class="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors duration-[120ms] group-hover:bg-z-primary/60 group-focus-visible:bg-z-primary/60"
+    ></span>
+  </button>
+  <span class="sr-only" aria-live="polite">{copiedId ? ru.chat.copied : ""}</span>
   {#if dragging}
     <div
       class="pointer-events-none absolute inset-0 z-30 grid place-items-center border-2 border-dashed border-z-primary bg-z-canvas/90 p-6 text-center"
@@ -330,6 +465,19 @@
         {ru.chat.title}
       </h2>
       <p class="truncate text-[11px] leading-[1.4] text-z-ink-tertiary">{ru.chat.subtitle}</p>
+    </div>
+    <div class="hidden sm:block">
+      <IconButton
+        label={panelWidth > 420 ? ru.chat.collapse : ru.chat.expand}
+        size="sm"
+        onclick={() => setPanelWidth(toggleChatWidth(panelWidth, window.innerWidth))}
+      >
+        {#if panelWidth > 420}
+          <Minimize2 size={15} />
+        {:else}
+          <Maximize2 size={15} />
+        {/if}
+      </IconButton>
     </div>
     <IconButton label={ru.chat.close} size="sm" onclick={() => chat.closePanel()}>
       <X size={15} />
@@ -379,7 +527,9 @@
                 <span class="h-px flex-1 bg-z-hairline"></span>
               </div>
             {/if}
-            <div class="flex items-end gap-2 {message.self ? 'justify-end' : 'justify-start'}">
+            <div
+              class="group flex items-end gap-2 {message.self ? 'justify-end' : 'justify-start'}"
+            >
               {#if !message.self}
                 <div
                   class="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[10px] font-semibold leading-none text-z-ink ring-1 ring-inset ring-white/10"
@@ -410,6 +560,24 @@
                   <time class="shrink-0 font-mono text-[10px] leading-[1.4] text-z-ink-tertiary">
                     {formatTime(message.at)}
                   </time>
+                  {#if message.text}
+                    <button
+                      type="button"
+                      class="-my-1 grid h-5 w-5 shrink-0 place-items-center rounded-[4px] transition-colors duration-[120ms] hover:bg-z-surface-3 focus-visible:opacity-100 {copiedId ===
+                      message.id
+                        ? 'text-z-success'
+                        : 'text-z-ink-tertiary hover:text-z-ink'} opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                      aria-label={copiedId === message.id ? ru.chat.copied : ru.chat.copyMessage}
+                      title={copiedId === message.id ? ru.chat.copied : ru.chat.copyMessage}
+                      onclick={() => void copyMessage(message)}
+                    >
+                      {#if copiedId === message.id}
+                        <Check size={12} />
+                      {:else}
+                        <Copy size={12} />
+                      {/if}
+                    </button>
+                  {/if}
                 </div>
                 <div
                   class="overflow-hidden rounded-z-md border text-[13px] leading-[1.5] text-z-ink {message.self

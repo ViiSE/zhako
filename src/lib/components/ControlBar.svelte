@@ -19,6 +19,7 @@
     screenSelf,
     screenPresenter,
     screenStarting,
+    soundboardOpen,
     onmute,
     onpttstart,
     onpttend,
@@ -34,6 +35,7 @@
     screenSelf: boolean;
     screenPresenter: string;
     screenStarting: boolean;
+    soundboardOpen: boolean;
     onmute: () => void;
     onpttstart: () => void;
     onpttend: () => void;
@@ -121,7 +123,11 @@
     {/if}
   </IconButton>
 
-  <IconButton label={ru.soundboard.open} onclick={onsoundboard}>
+  <IconButton
+    label={soundboardOpen ? ru.soundboard.close : ru.soundboard.open}
+    active={soundboardOpen}
+    onclick={onsoundboard}
+  >
     <AudioLines size={20} />
   </IconButton>
 

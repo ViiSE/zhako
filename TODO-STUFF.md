@@ -1,7 +1,7 @@
 # TODO — дополнительные фичи
 
 > Статус: **ST, звуки, soundboard, EMO, LNK, ST-04, AVT, BRD и IMG реализованы**.
-> Базовая версия — 0.4.1; HIS, ROOM и SS-2 закрыты, дальше X-07 и финальный релиз.
+> Базовая версия — 0.4.2; HIS, ROOM и SS-2 закрыты, дальше X-07/X-08 и финальный релиз.
 > Формат задач: `[ ]` — не сделано, `[x]` — сделано, `[~]` — частично/заблокировано.
 > Порядок выполнения и зависимости — в конце файла.
 
@@ -126,6 +126,33 @@
 поиск RU/EN, недавние 24, вставка в позицию курсора/выделения, лимит 1000
 code points, grid 8, стрелки/Enter/Esc, `role="listbox"`/`option`. Покрыто
 9 unit-тестами; выбор озвучивается через `aria-label` кнопки.
+
+## 3a. Feature 2b — чат: ширина панели и копирование сообщения
+
+**ID:** `CHAT-UI`.
+
+- [x] **CHAT-UI-01** Ширина панели чата: min 280 px, max 640 px (и не шире
+  `viewport - 360`), default 320 px; хранить в настройках (`chatWidth`).
+- [x] **CHAT-UI-02** Resize handle на левой границе (desktop): pointer drag,
+  keyboard ArrowLeft/ArrowRight/Home/End, `role="slider"`, aria-value*.
+- [x] **CHAT-UI-03** Кнопка «Развернуть/Свернуть чат» в шапке: 320 ↔ 520 px;
+  двойной клик по handle сбрасывает 320.
+- [x] **CHAT-UI-04** Кнопка «Скопировать текст» у сообщения: только при
+  непустом `text`, clipboard API + fallback, Check на 1.5 с, aria-live.
+- [x] **CHAT-UI-05** Обновить `ru`, DESIGN, README, CHANGELOG; unit-тесты
+  clamp/max; проверить сборку и мобильный overlay.
+
+**Фактический статус CHAT-UI (14.12.2026):** ширина 280–640 px, default 320,
+`chatWidth` в настройках; drag-handle, стрелки/Home/End, кнопка 320 ↔ 520,
+двойной клик 320. Копирование текста с переносами, Check 1.5 с, aria-live.
+Проверено в Chrome: drag 320→440 и persist, collapse 320, expand 520,
+копирование `Первая строка\nВторая строка`. 154 теста. Звуковая панель теперь
+тоже toggle: повторное нажатие закрывает, открытие чата закрывает soundboard.
+Exe 0.4.2: 7 524 352 байт, SHA256 `D57E62F1D7DE9C08F6EFB2E28FDF3FC3F2B9AA3F1F9916B643D7D3EC9FDA493A`.
+
+**Gate:** ширина меняется мышью/клавиатурой и переживает перезапуск;
+копируется весь текст сообщения (включая переносы); не ломаются вложения,
+GIF, drag&drop, emoji, история.
 
 ## 4. Feature 3 — гиперссылки
 
@@ -524,6 +551,20 @@ Windows и не системные события ОС; отдельная ин�
 - [x] **X-05** Обновить `docs/build-notes.md`, README, CHANGELOG, DESIGN.
 - [x] **X-06** Финальная сборка ≤9 МБ; hash; Defender-FP заметка.
 - [ ] **X-07** Коммит/тег только после ручного Gate.
+- [ ] **X-08** Ручная проверка screen audio на Windows 10 Pro 22H2 + снятие диагностики
+  (отложено до появления ПК; вернуться позже):
+  - отдельный ПК, Realtek выбран **до** старта шаринга; не менять устройство вывода во время показа;
+  - проверить эхо: выключить микрофон в zhako — если себя слышно, это screen loopback;
+    выставить громкость звука экрана в 0 — если эхо пропало, это точно screen audio;
+  - Stats → «Диагностика экрана» → сохранить JSON: `active/presenter/hasAudio/volume/audioMuted`,
+    track `label/enabled/muted/readyState/settings` (`deviceId`, `restrictOwnAudio`,
+    `channelCount`, `sampleRate`), RMS/peak/dBFS;
+  - сравнить `deviceId: loopback` vs `loopbackWithoutChrome` и `restrictOwnAudio: true/false`;
+  - проверить WebView2 version, Realtek enhancements/exclusive mode, «Весь экран» vs окно,
+    video-only fallback и смену output после старта;
+  - решение: фикс `restrictOwnAudio`/WebView2, нативный WASAPI process loopback или
+    документированный workaround (голос zhako в наушники, системный звук в Realtek).
+  - Gate: причина понятна, JSON приложен, workaround/фикс зафиксирован.
 
 **Фактический статус X (14.12.2026):**
 - X-01: `sounds.ts` не вызывает `getUserMedia`/`createMediaStreamSource`; preview с патчем счётчика дал `getUserMedia=0`; soundboard использует только `createMediaStreamDestination`.
@@ -545,7 +586,7 @@ Windows и не системные события ОС; отдельная ин�
 5. **AVT + BRD** — 5, 10.
 6. **IMG** — 4; вложения сразу с заделом под историю.
 7. **HIS + ROOM** — 12, 13; после IMG, чтобы не переделывать вложения.
-8. **X-01…X-07** — финальный QA.
+8. **X-01…X-08** — финальный QA; X-08 — ручная проверка screen audio на Windows 10.
 
 Звук в screen share (пункт 11) — отдельный этап B в `TODO-SHARESCREEN.md`,
 в этот файл не входит.

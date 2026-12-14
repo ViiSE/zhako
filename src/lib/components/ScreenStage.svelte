@@ -1,5 +1,15 @@
 <script lang="ts">
-  import { Loader2, Maximize2, Minimize2, MonitorOff, Volume2, VolumeX } from "@lucide/svelte";
+  import {
+    Loader2,
+    Maximize2,
+    Minus,
+    Minimize2,
+    MonitorOff,
+    Plus,
+    Square,
+    Volume2,
+    VolumeX,
+  } from "@lucide/svelte";
   import { ru } from "../i18n/ru";
 
   let {
@@ -27,6 +37,15 @@
   let videoEl = $state<HTMLVideoElement | null>(null);
   let stageEl = $state<HTMLElement | null>(null);
   let isFullscreen = $state(false);
+  let size = $state<"small" | "large" | "area">("area");
+
+  let stageClass = $derived(
+    size === "area"
+      ? "w-full flex-1"
+      : size === "small"
+        ? "my-auto w-[min(100%,520px)] flex-none self-center aspect-video"
+        : "w-[min(100%,760px)] flex-1 self-center",
+  );
 
   let label = $derived(self ? ru.screen.selfLabel : ru.screen.remoteLabel(presenterName));
 
@@ -67,7 +86,7 @@
 
 <section
   bind:this={stageEl}
-  class="relative flex min-h-0 flex-1 overflow-hidden rounded-z-lg border border-z-hairline bg-z-canvas"
+  class="relative flex min-h-0 overflow-hidden rounded-z-lg border border-z-hairline bg-z-canvas {stageClass}"
   aria-label={label}
   ondblclick={toggleFullscreen}
 >
@@ -82,7 +101,9 @@
   {/if}
 
   <div
-    class="absolute left-3 top-3 flex max-w-[calc(100%-120px)] items-center gap-1.5 rounded-full border border-z-hairline-strong bg-z-surface-2/90 px-2.5 py-1 text-[11px] leading-[1.4] text-z-ink-muted"
+    class="absolute left-3 top-3 flex items-center gap-1.5 rounded-full border border-z-hairline-strong bg-z-surface-2/90 px-2.5 py-1 text-[11px] leading-[1.4] text-z-ink-muted {self
+      ? 'max-w-[calc(100%-260px)]'
+      : 'max-w-[calc(100%-170px)]'}"
   >
     <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-z-success" aria-hidden="true"></span>
     <span class="truncate">{label}</span>
@@ -95,6 +116,52 @@
   </div>
 
   <div class="absolute right-3 top-3 flex items-center gap-2">
+    <div
+      class="flex items-center gap-0.5 rounded-z-md border border-z-hairline-strong bg-z-surface-2 p-0.5"
+      role="group"
+      aria-label={ru.screen.sizeGroup}
+    >
+      <button
+        type="button"
+        aria-pressed={size === "small"}
+        aria-label={ru.screen.sizeSmaller}
+        title={ru.screen.sizeSmaller}
+        onclick={() => (size = "small")}
+        class="grid h-7 w-7 place-items-center rounded-z-sm transition-colors duration-[120ms] focus-visible:outline-none {size ===
+        'small'
+          ? 'bg-z-surface-3 text-z-ink'
+          : 'text-z-ink-muted hover:bg-z-surface-3 hover:text-z-ink'}"
+      >
+        <Minus size={14} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-pressed={size === "large"}
+        aria-label={ru.screen.sizeLarger}
+        title={ru.screen.sizeLarger}
+        onclick={() => (size = "large")}
+        class="grid h-7 w-7 place-items-center rounded-z-sm transition-colors duration-[120ms] focus-visible:outline-none {size ===
+        'large'
+          ? 'bg-z-surface-3 text-z-ink'
+          : 'text-z-ink-muted hover:bg-z-surface-3 hover:text-z-ink'}"
+      >
+        <Plus size={14} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-pressed={size === "area"}
+        aria-label={ru.screen.sizeArea}
+        title={ru.screen.sizeArea}
+        onclick={() => (size = "area")}
+        class="grid h-7 w-7 place-items-center rounded-z-sm transition-colors duration-[120ms] focus-visible:outline-none {size ===
+        'area'
+          ? 'bg-z-surface-3 text-z-ink'
+          : 'text-z-ink-muted hover:bg-z-surface-3 hover:text-z-ink'}"
+      >
+        <Square size={13} aria-hidden="true" />
+      </button>
+    </div>
+
     <button
       type="button"
       onclick={toggleFullscreen}

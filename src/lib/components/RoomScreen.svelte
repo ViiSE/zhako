@@ -464,7 +464,10 @@
           : ru.chat.open}
       size="sm"
       active={chat.open}
-      onclick={() => chat.toggle()}
+      onclick={() => {
+        soundboardOpen = false;
+        chat.toggle();
+      }}
     >
       <MessageCircle size={15} />
       {#if chat.unread > 0}
@@ -560,7 +563,12 @@
     onpttend={endPtt}
     onscreenshare={toggleScreenShare}
     onstopscreen={stopScreenShare}
+    {soundboardOpen}
     onsoundboard={() => {
+      if (soundboardOpen) {
+        soundboardOpen = false;
+        return;
+      }
       chat.closePanel();
       soundboardOpen = true;
     }}

@@ -1,6 +1,6 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-14. Этап: **0.4.1; SQLite-история, комнаты, soundboard, аватарки, вложения, IMG-полировка, звук при шаринге экрана и диагностика экрана**.
+Обновлено: 2026-12-14. Этап: **0.4.2; SQLite-история, комнаты, soundboard, аватарки, вложения, IMG-полировка, звук при шаринге экрана, диагностика экрана и изменяемая панель чата**.
 
 ## Окружение
 
@@ -366,6 +366,16 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Оговорка: в автоматическом тесте WebView2 использовался fake audio. Реальная слышимость системного звука требует ручной проверки с музыкой; `restrictOwnAudio` исключает голоса zhako, но не другие приложения/уведомления.
 - Exe: **7 523 328 байт**, SHA256 `C4323E859A6A977624615FB3572AE5C5B30BAB52575FA913637A328EDD251D1F`; check 0/0, 151 тест, Prettier/cargo fmt clean.
 - Диагностика экрана: кнопка в StatsDialog копирует JSON с `active/presenter/hasAudio/volume/audioMuted`, полями audio/video track (`label/deviceId/restrictOwnAudio/readyState/muted`) и RMS/peak/dBFS. Проверено в Chrome: активный показ даёт `active:true` и `rms ~0.215`, без показа — `active:false`, `track:null`.
+- Размер сцены: три кнопки у ведущего и зрителя — «Меньше» (520 px), «Больше» (760 px), «Вся область» (100%); native fullscreen остаётся отдельно. Runtime Chrome 1084×700: area 1036×329, small 520×293, large 760×329; `aria-pressed` переключается.
+
+## Чат: ширина панели и копирование (14.12.2026)
+
+- Ширина панели 280–640 px, default 320, не шире `viewport − 360`; хранится в `settings.chatWidth`.
+- Resize handle на левой границе: pointer drag, `role="slider"`, ArrowLeft/ArrowRight/Home/End, двойной клик — 320. Кнопка в шапке переключает 320 ↔ 520.
+- Копирование текста сообщения: только при непустом `text`, raw-текст с переносами, `navigator.clipboard` + `execCommand` fallback, `Check` на 1.5 с и `aria-live`.
+- Soundboard: кнопка стала toggle — повторное нажатие закрывает панель; открытие чата закрывает soundboard.
+- Runtime Chrome: drag 320→440 с сохранением в localStorage, collapse 320, expand 520; скопировано `Первая строка\nВторая строка`; soundboard open/close и закрытие при открытии чата проверены.
+- Exe 0.4.2: **7 524 864 байта**, SHA256 `8068C27A6BB9E8AE63323C36B464DDD59B2FED5839FA610C6394185EB706D30A`; JS 460.18 kB (gzip 153.28), CSS 39.92 kB (gzip 10.31); check 0/0, **154 теста / 25 файлов**, Prettier/cargo fmt clean.
 
 ## Известные проблемы и ограничения M3–M5
 
