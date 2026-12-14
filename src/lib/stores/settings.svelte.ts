@@ -21,6 +21,20 @@ export type UserSoundRef = {
   addedAt: number;
 };
 
+export type MusicSort = "date" | "name";
+
+export type MusicTrackRef = {
+  path: string;
+  name: string;
+  hash: string;
+  size: number;
+  addedAt: number;
+  duration?: number;
+};
+
+export const MAX_MUSIC_TRACKS = 200;
+export const MAX_MUSIC_FILE_BYTES = 50 * 1024 * 1024;
+
 export type SoundSettings = {
   enabled: boolean;
   masterVolume: number;
@@ -69,6 +83,7 @@ export type SettingsValues = {
   links: { openExternal: boolean };
   soundboard: { sounds: UserSoundRef[]; volume: number };
   screen: { volume: number };
+  music: { tracks: MusicTrackRef[]; volume: number; sort: MusicSort; lastHash: string };
 };
 
 const DEFAULTS: SettingsValues = {
@@ -88,6 +103,7 @@ const DEFAULTS: SettingsValues = {
   links: { openExternal: true },
   soundboard: { sounds: [], volume: 70 },
   screen: { volume: 80 },
+  music: { tracks: [], volume: 80, sort: "date", lastHash: "" },
 };
 
 function cloneDefaults(): SettingsValues {
@@ -169,6 +185,71 @@ export function normalizeUserSounds(value: unknown): UserSoundRef[] {
     if (result.length >= 50) break;
   }
   return result;
+}
+
+export function normalizeMusicTracks(value: unknown): MusicTrackRef[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const result: MusicTrackRef[] = [];
+
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const track = entry as Partial<MusicTrackRef>;
+    if (
+      typeof track.path !== "string" ||
+      !SAFE_USER_SOUND.test(track.path) ||
+      track.path.includes("..") ||
+      typeof track.name !== "string" ||
+      !track.name.trim() ||
+      typeof track.hash !== "string" ||
+      !track.hash ||
+      typeof track.size !== "number" ||
+      !Number.isFinite(track.size) ||
+      track.size <= 0 ||
+      track.size > MAX_MUSIC_FILE_BYTES ||
+      typeof track.addedAt !== "number" ||
+      !Number.isFinite(track.addedAt)
+    ) {
+      continue;
+    }
+    if (seen.has(track.hash)) continue;
+    seen.add(track.hash);
+    const cleanName = Array.from(track.name.replace(/\s+/g, " ").trim()).slice(0, 80).join("");
+    const duration =
+      typeof track.duration === "number" && Number.isFinite(track.duration) && track.duration > 0
+        ? track.duration
+        : undefined;
+    result.push({
+      path: track.path,
+      name: cleanName || "Трек",
+      hash: track.hash,
+      size: track.size,
+      addedAt: track.addedAt,
+      ...(duration !== undefined ? { duration } : {}),
+    });
+    if (result.length >= MAX_MUSIC_TRACKS) break;
+  }
+  return result;
+}
+
+export function normalizeMusicSort(value: unknown): MusicSort {
+  return value === "name" ? "name" : "date";
+}
+
+export function normalizeMusic(value: unknown): SettingsValues["music"] {
+  const saved =
+    value && typeof value === "object" ? (value as Partial<SettingsValues["music"]>) : {};
+  const tracks = normalizeMusicTracks(saved.tracks);
+  const lastHash =
+    typeof saved.lastHash === "string" && tracks.some((track) => track.hash === saved.lastHash)
+      ? saved.lastHash
+      : "";
+  return {
+    tracks,
+    volume: volume(saved.volume, DEFAULTS.music.volume),
+    sort: normalizeMusicSort(saved.sort),
+    lastHash,
+  };
 }
 
 export function normalizeSoundSettings(value: unknown): SoundSettings {
@@ -269,6 +350,7 @@ export function normalizeSettingsValues(
         DEFAULTS.screen.volume,
       ),
     },
+    music: normalizeMusic(value.music),
   };
 }
 

@@ -10,6 +10,8 @@ import {
 } from "../rtc/media";
 import { SpeakingDetector, dbfsToLevel, rmsToDbfs } from "../rtc/levels";
 import { remoteAudio } from "../rtc/remote-audio";
+import { remoteMusic } from "../rtc/remote-music";
+import { musicEngine } from "../audio/music.svelte";
 import { fallbackNoiseMode, normalizeNoiseMode, type NoiseMode } from "../rtc/noise";
 import { createDenoisedStream, type DenoisePipeline } from "../rtc/denoise";
 
@@ -335,18 +337,26 @@ class AudioStore {
     this.speaking = false;
   }
 
-  /** Routes remote peers to the selected speaker. No-op if unsupported. */
+  /** Routes remote peers and background music to the selected speaker. */
   async setOutput(deviceId: string): Promise<void> {
     const previous = this.selectedOutputId;
     this.selectedOutputId = deviceId;
     this.outputError = null;
     try {
-      await remoteAudio.setSinkId(deviceId);
+      await this.applyOutput(deviceId);
     } catch {
       this.selectedOutputId = previous;
       this.outputError = ru.errors.outputSwitchFailed;
-      await remoteAudio.setSinkId(previous).catch(() => {});
+      await this.applyOutput(previous).catch(() => {});
     }
+  }
+
+  private async applyOutput(deviceId: string): Promise<void> {
+    await remoteAudio.setSinkId(deviceId);
+    await Promise.allSettled([
+      remoteMusic.setSinkId(deviceId),
+      musicEngine.setLocalSinkId(deviceId),
+    ]);
   }
 
   stop(): void {

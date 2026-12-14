@@ -27,6 +27,18 @@ zhako использует следующие сторонние компоне�
 | [serde](https://github.com/serde-rs/serde)                                                    | 1.0.230            | MIT OR Apache-2.0 | © 2014 Erick Tryzelaar                                                                                    |
 | [serde_json](https://github.com/serde-rs/json)                                                | 1.0.157            | MIT OR Apache-2.0 | © 2014 Erick Tryzelaar                                                                                    |
 
+## Bundled audio
+
+Встроенные атмосферные петли (`src/lib/audio/ambience/*.ogg`) — записи с Freesound,
+опубликованные под [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+Атрибуция не требуется, но авторы указаны:
+
+| Файл       | Автор           | Источник                                     | Изменения                                                             |
+| ---------- | --------------- | -------------------------------------------- | --------------------------------------------------------------------- |
+| `rain.ogg` | speakwithanimals | [Freesound 525046](https://freesound.org/s/525046/) | фрагмент 60 с, кроссфейд петли 2 с, громкость +2.5 дБ, Opus 64 kbps |
+| `fire.ogg` | HECKFRICKER     | [Freesound 729395](https://freesound.org/s/729395/) | фрагмент 60 с, кроссфейд петли 2 с, +24 дБ + лимитер, Opus 64 kbps  |
+| `wind.ogg` | kyles           | [Freesound 454072](https://freesound.org/s/454072/) | фрагмент 60 с, кроссфейд петли 2 с, громкость +26 дБ, Opus 64 kbps  |
+
 ## Build and development
 
 | Компонент                                                                      | Версия | Лицензия                       |

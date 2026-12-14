@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Volume2, X } from "@lucide/svelte";
   import { ru } from "../i18n/ru";
+  import { musicStore } from "../stores/music.svelte";
   import IconButton from "./IconButton.svelte";
 
   let {
@@ -79,6 +80,13 @@
         class="rounded-z-md border border-z-warning/30 bg-z-warning/10 px-3 py-2 text-[11px] leading-[1.4] text-z-warning"
       >
         {ru.screen.shareAudioEcho}
+      </p>
+    {/if}
+    {#if withAudio && musicStore.active}
+      <p
+        class="rounded-z-md border border-z-warning/30 bg-z-warning/10 px-3 py-2 text-[11px] leading-[1.4] text-z-warning"
+      >
+        {ru.screen.shareAudioMusicDup}
       </p>
     {/if}
   </div>

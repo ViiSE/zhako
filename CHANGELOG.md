@@ -2,6 +2,16 @@
 
 All notable changes to zhako are documented here.
 
+## [0.5.0] - 2026-12-14
+
+### Added
+
+- Shared background music for the whole room: one host plays a track and every participant hears it; personal library up to 50 MB and 60 minutes per file, sorting by date/name, rename/delete, remembered last track.
+- Built-in CC0 ambiance loops (rain, fire, wind): 60-second seamless Ogg Opus 64 kbps assets bundled into the app, sourced from Freesound (see `THIRD_PARTY_NOTICES.md`).
+- Music panel (`Music2` in the control bar): host controls Play/Pause, Restart, Loop, shared volume; listeners get personal volume and mute; late joiners hear the current track; host leaving stops playback for everyone.
+- Music is streamed as a separate 128 kbps stereo Opus stream, independent of microphone mute/PTT, RNNoise, soundboard and screen sharing. Music survives reconnect and output-device changes.
+- Screen-share dialog warns about possible audio duplication when system audio capture is enabled while music is playing.
+
 ## [0.4.2] - 2026-12-14
 
 ### Added

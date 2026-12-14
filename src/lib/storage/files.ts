@@ -27,7 +27,7 @@ export async function appPaths(): Promise<AppPaths> {
 }
 
 export async function blobWrite(
-  bucket: "attachments" | "avatars" | "sounds" | "user-sounds",
+  bucket: "attachments" | "avatars" | "sounds" | "user-sounds" | "music",
   name: string,
   data: Uint8Array,
 ): Promise<string> {
@@ -36,7 +36,7 @@ export async function blobWrite(
 }
 
 export async function blobRead(
-  bucket: "attachments" | "avatars" | "sounds" | "user-sounds",
+  bucket: "attachments" | "avatars" | "sounds" | "user-sounds" | "music",
   name: string,
 ): Promise<Uint8Array> {
   requireDesktop();
@@ -45,7 +45,7 @@ export async function blobRead(
 }
 
 export async function blobDelete(
-  bucket: "attachments" | "avatars" | "sounds" | "user-sounds",
+  bucket: "attachments" | "avatars" | "sounds" | "user-sounds" | "music",
   name: string,
 ): Promise<void> {
   requireDesktop();
@@ -53,7 +53,7 @@ export async function blobDelete(
 }
 
 export async function blobList(
-  bucket: "attachments" | "avatars" | "sounds" | "user-sounds",
+  bucket: "attachments" | "avatars" | "sounds" | "user-sounds" | "music",
 ): Promise<string[]> {
   requireDesktop();
   return invoke<string[]>("blob_list", { bucket });
@@ -63,6 +63,17 @@ export async function soundRead(name: string): Promise<Uint8Array> {
   requireDesktop();
   const data = await invoke<number[]>("sound_read", { name });
   return new Uint8Array(data);
+}
+
+export async function musicWrite(name: string, data: Uint8Array): Promise<string> {
+  requireDesktop();
+  return invoke<string>("music_write", data, { headers: { "x-file-name": name } });
+}
+
+export async function musicRead(name: string): Promise<Uint8Array> {
+  requireDesktop();
+  const buffer = await invoke<ArrayBuffer>("music_read", { name });
+  return new Uint8Array(buffer);
 }
 
 export async function historyAppend(room: string, line: string): Promise<void> {

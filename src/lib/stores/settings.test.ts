@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SOUND_SETTINGS,
+  MAX_MUSIC_FILE_BYTES,
+  normalizeMusic,
   normalizeRecentEmoji,
   normalizeRooms,
   normalizeSettingsValues,
@@ -98,5 +100,77 @@ describe("custom sound normalization", () => {
     expect(value.custom.join).toBeUndefined();
     expect(value.custom.leave).toBeUndefined();
     expect(Object.keys(value.custom)).toEqual(["chat"]);
+  });
+});
+
+describe("music library normalization", () => {
+  const valid = {
+    path: "track-0123456789abcdef.mp3",
+    name: "  Evening  Theme  ",
+    hash: "h1",
+    size: 1024,
+    addedAt: 10,
+    duration: 120,
+  };
+
+  it("keeps safe unique tracks and normalizes fields", () => {
+    const value = normalizeMusic({
+      tracks: [
+        valid,
+        { ...valid, name: "duplicate" },
+        { ...valid, path: "../evil.mp3", hash: "h2" },
+        { ...valid, path: "track-2.ogg", hash: "", name: "empty hash" },
+        { ...valid, path: "track-3.ogg", hash: "h3", name: "Third", size: 0 },
+      ],
+      volume: 150,
+      sort: "name",
+      lastHash: "h1",
+    });
+    expect(value.tracks).toEqual([
+      {
+        path: valid.path,
+        name: "Evening Theme",
+        hash: "h1",
+        size: 1024,
+        addedAt: 10,
+        duration: 120,
+      },
+    ]);
+    expect(value.volume).toBe(100);
+    expect(value.sort).toBe("name");
+    expect(value.lastHash).toBe("h1");
+  });
+
+  it("resets unknown sort and missing last track", () => {
+    const value = normalizeMusic({ tracks: [], sort: "weird", lastHash: "gone", volume: -5 });
+    expect(value.sort).toBe("date");
+    expect(value.lastHash).toBe("");
+    expect(value.volume).toBe(0);
+  });
+
+  it("rejects oversized tracks, trims long names and caps the library", () => {
+    const oversized = {
+      ...valid,
+      path: "track-big.mp3",
+      hash: "big",
+      size: MAX_MUSIC_FILE_BYTES + 1,
+    };
+    const many = Array.from({ length: 205 }, (_, index) => ({
+      ...valid,
+      path: `track-${index}.mp3`,
+      hash: `h-${index}`,
+      name: `Track ${index}`,
+    }));
+    const value = normalizeMusic({
+      tracks: [
+        oversized,
+        { ...valid, path: "track-long.mp3", hash: "long", name: "x".repeat(120) },
+        ...many,
+      ],
+    });
+
+    expect(value.tracks).toHaveLength(200);
+    expect(value.tracks.some((track) => track.hash === "big")).toBe(false);
+    expect(value.tracks.find((track) => track.hash === "long")?.name).toHaveLength(80);
   });
 });

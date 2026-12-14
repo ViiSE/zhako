@@ -20,13 +20,24 @@ import {
   type ScreenState,
 } from "./screen";
 import { isSoundboardMetadata, normalizeSoundboardEvent, type SoundboardEvent } from "./soundboard";
+import {
+  isMusicMetadata,
+  musicMetadata,
+  normalizeMusicState,
+  type MusicState,
+  type MusicStateInput,
+} from "./music";
 import { normalizeAvatarWire, type AvatarWire } from "./avatar-wire";
 import { normalizeRoomName, normalizeRoomNameState, type RoomNameState } from "./room-name";
+import { installOpusSdpMunging } from "./opus-sdp";
+import { applyAudioSenderParams } from "./sender-params";
 
 export type { RoomPresence } from "./presence";
 
 export const APP_ID = "zhako";
 export const MAX_USERS = 8;
+const MUSIC_MAX_BITRATE = 128_000;
+const VOICE_MAX_BITRATE = 32_000;
 
 export function roomErrorMessage(error: RoomError): string {
   switch (error.code) {
@@ -61,6 +72,8 @@ export type RoomHandlers = {
   onScreenState: (userId: string, state: ScreenState) => void;
   onSoundboardStream: (userId: string, stream: MediaStream) => void;
   onSoundboard: (userId: string, event: SoundboardEvent) => void;
+  onMusicStream: (userId: string, stream: MediaStream) => void;
+  onMusicState: (userId: string, state: MusicState) => void;
   onAvatar: (userId: string, wire: AvatarWire) => void;
   onRoomName: (state: RoomNameState) => void;
   onPresence: (userId: string, presence: RoomPresence) => void;
@@ -86,12 +99,15 @@ export class ZhakoRoom {
     private readonly attachmentAction: MessageAction<Uint8Array>,
     private readonly screenState: UserState<ScreenState>,
     private readonly soundboardAction: MessageAction<SoundboardEvent>,
+    private readonly musicAction: MessageAction<MusicState>,
     private readonly avatarAction: MessageAction<AvatarWire>,
     private readonly roomNameState: UserState<RoomNameState>,
     readonly selfId: string,
     private readonly media: { current: MediaStream },
     private readonly screenMedia: { current: MediaStream | null },
     private readonly soundboardMedia: { current: MediaStream | null },
+    private readonly musicMedia: { current: MediaStream | null },
+    private readonly musicState: { current: MusicState | null },
     presence: RoomPresence,
   ) {
     this.presence = presence;
@@ -104,6 +120,7 @@ export class ZhakoRoom {
     initialName: string,
     handlers: RoomHandlers,
   ): Promise<ZhakoRoom> {
+    installOpusSdpMunging();
     // Normalize here as a last line of defense: the room id and the
     // signaling password must be derived from the same string on every peer,
     // even if a caller passes a formatted or differently-cased code.
@@ -136,6 +153,7 @@ export class ZhakoRoom {
     const chatAction = room.makeAction<ChatWire>("zhako-chat");
     const attachmentAction = room.makeAction<Uint8Array>("zhako-attachment");
     const soundboardAction = room.makeAction<SoundboardEvent>("zhako-soundboard");
+    const musicAction = room.makeAction<MusicState>("zhako-music");
     const avatarAction = room.makeAction<AvatarWire>("zhako-avatar");
     const screenState = room.makeUserState<ScreenState>("zhako-screen", {
       active: false,
@@ -149,6 +167,8 @@ export class ZhakoRoom {
     const media = { current: stream };
     const screenMedia: { current: MediaStream | null } = { current: null };
     const soundboardMedia: { current: MediaStream | null } = { current: null };
+    const musicMedia: { current: MediaStream | null } = { current: null };
+    const musicState: { current: MusicState | null } = { current: null };
 
     const unsubs: Array<() => void> = [
       room.onUserJoin(
@@ -156,7 +176,16 @@ export class ZhakoRoom {
           if (userId === self.userId) return;
           // addStream only covers peers that exist at call time; send the
           // current stream explicitly to late joiners (and replayed peers).
-          void room.addStream(media.current, { target: userId }).catch(() => {});
+          void room
+            .addStream(media.current, { target: userId })
+            .then(() =>
+              applyAudioSenderParams(
+                room.getPeers(),
+                media.current.getAudioTracks()[0] ?? null,
+                VOICE_MAX_BITRATE,
+              ),
+            )
+            .catch(() => {});
           const activeScreen = screenMedia.current;
           if (activeScreen) {
             void room
@@ -178,6 +207,26 @@ export class ZhakoRoom {
               })
               .catch(() => {});
           }
+          const activeMusic = musicMedia.current;
+          if (activeMusic) {
+            void room
+              .addStream(activeMusic, {
+                target: userId,
+                metadata: musicMetadata(),
+              })
+              .then(() =>
+                applyAudioSenderParams(
+                  room.getPeers(),
+                  activeMusic.getAudioTracks()[0] ?? null,
+                  MUSIC_MAX_BITRATE,
+                ),
+              )
+              .catch(() => {});
+          }
+          const currentMusicState = musicState.current;
+          if (currentMusicState) {
+            void musicAction.send(currentMusicState, { target: userId }).catch(() => {});
+          }
           const sharedName = normalizeRoomNameState(roomNameState.get(userId));
           if (sharedName) handlers.onRoomName(sharedName);
           handlers.onUserJoin(userId, presenceFrom(presenceState.get(userId)));
@@ -197,7 +246,9 @@ export class ZhakoRoom {
       room.onPeerStream(
         (remoteStream, { userId, metadata }) => {
           if (userId === self.userId) return;
-          if (isSoundboardMetadata(metadata)) {
+          if (isMusicMetadata(metadata)) {
+            handlers.onMusicStream(userId, remoteStream);
+          } else if (isSoundboardMetadata(metadata)) {
             handlers.onSoundboardStream(userId, remoteStream);
           } else if (isScreenMetadata(metadata)) {
             handlers.onScreenStream(userId, remoteStream, metadata);
@@ -221,6 +272,14 @@ export class ZhakoRoom {
         if (userId === self.userId) return;
         const normalized = normalizeSoundboardEvent(event);
         if (normalized) handlers.onSoundboard(userId, normalized);
+      }),
+      musicAction.onMessage((state, { userId }) => {
+        if (userId === self.userId) return;
+        const normalized = normalizeMusicState(state);
+        if (!normalized) return;
+        // Only the announced controller may drive the shared state.
+        if (normalized.controllerId && normalized.controllerId !== userId) return;
+        handlers.onMusicState(userId, normalized);
       }),
       avatarAction.onMessage((wire, { userId }) => {
         if (userId === self.userId) return;
@@ -258,6 +317,11 @@ export class ZhakoRoom {
     await presenceState.set(initialPresence);
     // Trystero keeps this stream for current and future peers.
     await room.addStream(stream);
+    await applyAudioSenderParams(
+      room.getPeers(),
+      stream.getAudioTracks()[0] ?? null,
+      VOICE_MAX_BITRATE,
+    );
 
     return new ZhakoRoom(
       room,
@@ -267,12 +331,15 @@ export class ZhakoRoom {
       attachmentAction,
       screenState,
       soundboardAction,
+      musicAction,
       avatarAction,
       roomNameState,
       self.userId,
       media,
       screenMedia,
       soundboardMedia,
+      musicMedia,
+      musicState,
       initialPresence,
     );
   }
@@ -368,6 +435,65 @@ export class ZhakoRoom {
     await this.soundboardAction.send(event);
   }
 
+  /**
+   * Adds the continuous background-music stream. The stream stays alive while
+   * paused (silence), so late joiners and resumes keep the same position.
+   */
+  async addMusicStream(stream: MediaStream): Promise<void> {
+    const previous = this.musicMedia.current;
+    if (previous && previous !== stream) this.room.removeStream(previous);
+    this.musicMedia.current = stream;
+    await this.room.addStream(stream, { metadata: musicMetadata() });
+    await applyAudioSenderParams(
+      this.room.getPeers(),
+      stream.getAudioTracks()[0] ?? null,
+      MUSIC_MAX_BITRATE,
+    );
+  }
+
+  /** Removes the music stream from every peer (host stop/leave/takeover). */
+  async removeMusicStream(stream: MediaStream): Promise<void> {
+    if (this.musicMedia.current === stream) this.musicMedia.current = null;
+    this.room.removeStream(stream);
+  }
+
+  /**
+   * Publishes the shared music state as the local host. `updatedAt` is
+   * monotonic so a newer host always wins last-write-wins conflicts.
+   */
+  async publishMusicState(input: MusicStateInput): Promise<MusicState> {
+    const previous = this.musicState.current;
+    const updatedAt = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1);
+    const next = normalizeMusicState({
+      ...input,
+      controllerId: this.selfId,
+      updatedAt,
+    });
+    if (!next) throw new Error("invalid music state");
+    this.musicState.current = next;
+    await this.musicAction.send(next);
+    return next;
+  }
+
+  /** Broadcasts an empty controller state so listeners stop showing music. */
+  async clearMusicState(): Promise<void> {
+    const previous = this.musicState.current;
+    if (!previous) return;
+    this.musicState.current = null;
+    const next = normalizeMusicState({
+      ...previous,
+      controllerId: "",
+      playing: false,
+      updatedAt: Math.max(Date.now(), previous.updatedAt + 1),
+    });
+    if (next) await this.musicAction.send(next);
+  }
+
+  /** Drops local host state without notifying peers (after a takeover). */
+  clearLocalMusicState(): void {
+    this.musicState.current = null;
+  }
+
   /** Removes the screen stream and tells peers to drop the stage. */
   async removeScreenStream(stream: MediaStream): Promise<void> {
     if (this.screenMedia.current === stream) {
@@ -387,6 +513,11 @@ export class ZhakoRoom {
     const peers = Object.values(this.room.getPeers()).filter((peer) => peer.userId !== this.selfId);
     await Promise.allSettled(
       peers.map((peer) => this.room.addStream(this.media.current, { target: peer.userId })),
+    );
+    await applyAudioSenderParams(
+      this.room.getPeers(),
+      this.media.current.getAudioTracks()[0] ?? null,
+      VOICE_MAX_BITRATE,
     );
 
     const activeScreen = this.screenMedia.current;
@@ -415,6 +546,29 @@ export class ZhakoRoom {
             metadata: { kind: "soundboard" },
           }),
         ),
+      );
+    }
+
+    const activeMusic = this.musicMedia.current;
+    if (activeMusic) {
+      await Promise.allSettled(
+        peers.map((peer) =>
+          this.room.addStream(activeMusic, {
+            target: peer.userId,
+            metadata: musicMetadata(),
+          }),
+        ),
+      );
+      await applyAudioSenderParams(
+        this.room.getPeers(),
+        activeMusic.getAudioTracks()[0] ?? null,
+        MUSIC_MAX_BITRATE,
+      );
+    }
+    const currentMusicState = this.musicState.current;
+    if (currentMusicState) {
+      await Promise.allSettled(
+        peers.map((peer) => this.musicAction.send(currentMusicState, { target: peer.userId })),
       );
     }
 

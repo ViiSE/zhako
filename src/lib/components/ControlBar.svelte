@@ -6,10 +6,12 @@
     MicOff,
     MonitorOff,
     MonitorUp,
+    Music2,
     Radio,
     Settings,
   } from "@lucide/svelte";
   import { ru } from "../i18n/ru";
+  import { musicStore } from "../stores/music.svelte";
   import IconButton from "./IconButton.svelte";
 
   let {
@@ -20,12 +22,14 @@
     screenPresenter,
     screenStarting,
     soundboardOpen,
+    musicOpen,
     onmute,
     onpttstart,
     onpttend,
     onscreenshare,
     onstopscreen,
     onsoundboard,
+    onmusic,
     onsettings,
     onleave,
   }: {
@@ -36,12 +40,14 @@
     screenPresenter: string;
     screenStarting: boolean;
     soundboardOpen: boolean;
+    musicOpen: boolean;
     onmute: () => void;
     onpttstart: () => void;
     onpttend: () => void;
     onscreenshare: () => void;
     onstopscreen: () => void;
     onsoundboard: () => void;
+    onmusic: () => void;
     onsettings: () => void;
     onleave: () => void;
   } = $props();
@@ -129,6 +135,14 @@
     onclick={onsoundboard}
   >
     <AudioLines size={20} />
+  </IconButton>
+
+  <IconButton
+    label={musicOpen ? ru.music.close : ru.music.open}
+    active={musicOpen || musicStore.active}
+    onclick={onmusic}
+  >
+    <Music2 size={20} />
   </IconButton>
 
   <div class="flex-1"></div>

@@ -10,18 +10,22 @@
     roomIdForCode,
   } from "./lib/room-code";
   import { restoreCustomSounds } from "./lib/audio/custom-sounds";
+  import { cleanupMusicLibrary } from "./lib/music/library";
   import { migrateHistory } from "./lib/chat/history";
   import { sounds } from "./lib/audio/sounds";
   import { audio } from "./lib/stores/audio.svelte";
   import { chat } from "./lib/stores/chat.svelte";
   import { screen } from "./lib/stores/screen.svelte";
   import { soundboard } from "./lib/audio/soundboard.svelte";
+  import { musicStore } from "./lib/stores/music.svelte";
   import { remoteSoundboard } from "./lib/rtc/remote-soundboard";
   import { settings } from "./lib/stores/settings.svelte";
   import { profile } from "./lib/stores/profile.svelte";
   import { selfPeer, session } from "./lib/stores/session.svelte";
   import { activeRoom } from "./lib/rtc/connection";
   import { remoteAudio } from "./lib/rtc/remote-audio";
+  import { remoteMusic } from "./lib/rtc/remote-music";
+  import { musicEngine } from "./lib/audio/music.svelte";
   import {
     ZhakoRoom,
     roomErrorMessage,
@@ -151,6 +155,7 @@
         if (!peer.isSelf && !live.has(peer.userId)) {
           remoteAudio.detach(peer.userId);
           screen.detachRemote(peer.userId);
+          musicStore.onUserLeave(peer.userId);
           session.removePeer(peer.userId);
         }
       }
@@ -212,6 +217,7 @@
         joinedSoundPeers.delete(userId);
         remoteAudio.detach(userId);
         remoteSoundboard.detach(userId);
+        musicStore.onUserLeave(userId);
         screen.detachRemote(userId);
         session.removePeer(userId);
         if (known && session.state === "connected") void sounds.play("leave");
@@ -234,6 +240,14 @@
       onSoundboard: (userId, event) => {
         const name = session.peers.find((peer) => peer.userId === userId)?.name ?? "Участник";
         soundboard.notify(ru.soundboard.played(name, event.name));
+      },
+      onMusicStream: (userId, remoteStream) => {
+        session.ensurePeer(userId);
+        musicStore.onRemoteStream(userId, remoteStream);
+      },
+      onMusicState: (userId, state) => {
+        session.ensurePeer(userId);
+        musicStore.onRemoteState(userId, state);
       },
       onScreenState: (userId, state) => {
         const wasPresenter = screen.presenterId === userId;
@@ -317,10 +331,14 @@
       soundboard.setVolume(settings.values.soundboard.volume);
       remoteSoundboard.setVolume(settings.values.soundboard.volume);
       screen.setVolume(settings.values.screen.volume);
+      musicStore.setVolume(settings.values.music.volume);
       if (settings.values.outputId) {
-        void remoteAudio.setSinkId(settings.values.outputId).catch(() => {
-          // The saved output may no longer exist; the settings dialog will show it.
-        });
+        const outputId = settings.values.outputId;
+        void Promise.allSettled([
+          remoteAudio.setSinkId(outputId),
+          remoteMusic.setSinkId(outputId),
+          musicEngine.setLocalSinkId(outputId),
+        ]);
       }
       await migrateHistory().catch(() => {
         // A failed migration must not block the app; JSONL stays as a backup.
@@ -333,6 +351,9 @@
           }
         })
         .catch(() => {});
+      void cleanupMusicLibrary().catch((error) => {
+        console.warn("[zhako] music library cleanup failed", error);
+      });
     })();
 
     void settingsReady
@@ -406,6 +427,7 @@
     screen.reset();
     remoteSoundboard.stopAll();
     soundboard.reset();
+    musicStore.reset();
     session.fail(message);
     const room = activeRoom.current;
     activeRoom.current = null;
@@ -422,6 +444,7 @@
     screen.reset();
     remoteSoundboard.stopAll();
     soundboard.reset();
+    musicStore.reset();
 
     const token = ++joinToken;
     try {
@@ -489,6 +512,7 @@
 
       activeRoom.current = room;
       session.enter(room.selfId);
+      musicStore.setSelfId(room.selfId);
       const me = selfPeer(room.selfId, displayName);
       me.avatar = profile.dataUrl;
       me.avatarVersion = profile.hash;
@@ -537,6 +561,7 @@
     screen.reset();
     remoteSoundboard.stopAll();
     soundboard.reset();
+    musicStore.reset();
     remoteAudio.stopAll();
     audio.stop();
     session.leave();
@@ -555,6 +580,7 @@
     screen.reset();
     remoteSoundboard.stopAll();
     soundboard.reset();
+    musicStore.reset();
     remoteAudio.stopAll();
     audio.stop();
     void room?.leave().catch(() => {});

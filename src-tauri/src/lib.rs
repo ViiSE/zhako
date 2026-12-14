@@ -7,6 +7,7 @@ use tauri::Manager;
 mod history_db;
 
 const MAX_BLOB_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_MUSIC_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_DATA_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_HISTORY_LINE_BYTES: usize = 1024 * 1024;
 const MAX_HISTORY_TOTAL_BYTES: usize = 50 * 1024 * 1024;
@@ -86,7 +87,9 @@ pub(crate) fn safe_name(name: &str) -> Result<&str, String> {
 
 fn bucket_dir(app: &tauri::AppHandle, bucket: &str) -> Result<PathBuf, String> {
     let dir = match bucket {
-        "attachments" | "avatars" | "sounds" | "user-sounds" => data_root(app)?.join(bucket),
+        "attachments" | "avatars" | "sounds" | "user-sounds" | "music" => {
+            data_root(app)?.join(bucket)
+        }
         _ => return Err("unknown storage bucket".into()),
     };
     fs::create_dir_all(&dir)
@@ -245,6 +248,45 @@ fn sound_read(app: tauri::AppHandle, name: String) -> Result<Vec<u8>, String> {
     blob_read(app, "sounds".into(), name)
 }
 
+/// Music files can be up to 50 MB, so they use a raw IPC body instead of a
+/// JSON byte array. The file name travels in the `x-file-name` header.
+#[tauri::command]
+fn music_write(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let name = request
+        .headers()
+        .get("x-file-name")
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| "missing music file name".to_string())?;
+    let name = safe_name(name)?;
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err("expected raw music payload".into());
+    };
+    if data.len() as u64 > MAX_MUSIC_BYTES {
+        return Err("music file is too large".into());
+    }
+
+    let dir = bucket_dir(&app, "music")?;
+    if directory_size(&dir).saturating_add(data.len() as u64) > MAX_DATA_BYTES {
+        return Err("music storage limit exceeded".into());
+    }
+
+    let path = dir.join(name);
+    write_atomic(&path, data)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn music_read(app: tauri::AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+    let name = safe_name(&name)?;
+    let path = bucket_dir(&app, "music")?.join(name);
+    let meta = fs::metadata(&path).map_err(|error| format!("cannot read music file: {error}"))?;
+    if meta.len() > MAX_MUSIC_BYTES {
+        return Err("music file is too large".into());
+    }
+    let data = fs::read(path).map_err(|error| format!("cannot read music file: {error}"))?;
+    Ok(tauri::ipc::Response::new(data))
+}
+
 #[tauri::command]
 fn history_append(app: tauri::AppHandle, room: String, line: String) -> Result<(), String> {
     let room = safe_name(&room)?;
@@ -351,6 +393,8 @@ pub fn run() {
             blob_delete,
             blob_list,
             sound_read,
+            music_write,
+            music_read,
             history_append,
             history_replace,
             history_read,

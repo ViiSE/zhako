@@ -21,6 +21,7 @@
   import ChatPanel from "./ChatPanel.svelte";
   import RoomNameDialog from "./RoomNameDialog.svelte";
   import SoundboardPanel from "./SoundboardPanel.svelte";
+  import MusicPanel from "./MusicPanel.svelte";
   import ControlBar from "./ControlBar.svelte";
   import IconButton from "./IconButton.svelte";
   import PeerChip from "./PeerChip.svelte";
@@ -48,6 +49,7 @@
   let nameOpen = $state(false);
   let toast = $state<string | null>(null);
   let soundboardOpen = $state(false);
+  let musicOpen = $state(false);
   let stats = $state<LinkStats>(EMPTY_STATS);
   let pttWasMuted = false;
   let unregisterPtt: (() => Promise<void>) | null = null;
@@ -107,7 +109,7 @@
   );
   let screenStarting = $derived(screen.status === "starting");
 
-  let panelOpen = $derived(chat.open || soundboardOpen);
+  let panelOpen = $derived(chat.open || soundboardOpen || musicOpen);
   let gridClass = $derived(
     panelOpen && count <= 2
       ? "mx-auto w-full max-w-[420px] grid-cols-1"
@@ -466,6 +468,7 @@
       active={chat.open}
       onclick={() => {
         soundboardOpen = false;
+        musicOpen = false;
         chat.toggle();
       }}
     >
@@ -549,6 +552,10 @@
     {#if soundboardOpen}
       <SoundboardPanel open={soundboardOpen} onclose={() => (soundboardOpen = false)} />
     {/if}
+
+    {#if musicOpen}
+      <MusicPanel open={musicOpen} onclose={() => (musicOpen = false)} />
+    {/if}
   </div>
 
   <ControlBar
@@ -564,13 +571,24 @@
     onscreenshare={toggleScreenShare}
     onstopscreen={stopScreenShare}
     {soundboardOpen}
+    {musicOpen}
     onsoundboard={() => {
       if (soundboardOpen) {
         soundboardOpen = false;
         return;
       }
       chat.closePanel();
+      musicOpen = false;
       soundboardOpen = true;
+    }}
+    onmusic={() => {
+      if (musicOpen) {
+        musicOpen = false;
+        return;
+      }
+      chat.closePanel();
+      soundboardOpen = false;
+      musicOpen = true;
     }}
     onsettings={() => (settingsOpen = true)}
     {onleave}

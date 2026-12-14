@@ -1,6 +1,6 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-14. Этап: **0.4.2; SQLite-история, комнаты, soundboard, аватарки, вложения, IMG-полировка, звук при шаринге экрана, диагностика экрана и изменяемая панель чата**.
+Обновлено: 2026-12-14. Этап: **0.5.0; SQLite-история, комнаты, soundboard, аватарки, вложения, IMG-полировка, звук при шаринге экрана, диагностика экрана, изменяемая панель чата и фоновая музыка с CC0-атмосферой**.
 
 ## Окружение
 
@@ -376,6 +376,87 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Soundboard: кнопка стала toggle — повторное нажатие закрывает панель; открытие чата закрывает soundboard.
 - Runtime Chrome: drag 320→440 с сохранением в localStorage, collapse 320, expand 520; скопировано `Первая строка\nВторая строка`; soundboard open/close и закрытие при открытии чата проверены.
 - Exe 0.4.2: **7 524 864 байта**, SHA256 `8068C27A6BB9E8AE63323C36B464DDD59B2FED5839FA610C6394185EB706D30A`; JS 460.18 kB (gzip 153.28), CSS 39.92 kB (gzip 10.31); check 0/0, **154 теста / 25 файлов**, Prettier/cargo fmt clean.
+
+## Фоновая музыка: MUS-1 — локальное хранилище (14.12.2026)
+
+- Rust: bucket `music`; `music_write` принимает raw IPC body + имя в заголовке `x-file-name`, лимит 50 МБ; `music_read` возвращает `tauri::ipc::Response` (ArrayBuffer во frontend), лимит 50 МБ; общий лимит bucket 200 МБ; `safe_name` отклоняет `../evil.mp3` для write/read.
+- `src/lib/music/library.ts`: импорт mp3/ogg/opus/wav/m4a/aac/flac/webm до 50 МБ и 60 минут (длительность читается из metadata, без полного decode), sha256, `track-<hash16>.<ext>`, dedupe, rename, remove, `rememberLastMusic`, `readMusicTrack`, `sortMusicTracks`, `cleanupMusicLibrary` (orphan-файлы + записи без файла).
+- Settings: `music: {tracks, volume:80, sort:"date", lastHash}`; валидация путей/размера/hash, dedupe, cap 200; `cleanupMusicLibrary()` вызывается после restore в `App.svelte`.
+- Runtime Tauri dev (CDP 9690), WAV 1 с: импорт → `track-716125b5dd044ab9.wav` 88 244 байта, duration 1; dedupe вернул тот же hash; `music_read` вернул те же байты; orphan удалён (`removedFiles:1`); rename «New Name»; `lastHash` сохранился; remove очистил папку и список; path traversal отклонён.
+- `npm run check` 0/0; **159 тестов / 26 файлов**; Prettier/cargo fmt clean; `cargo check` OK. Версия 0.4.2; UI/движок — MUS-2+.
+
+## Фоновая музыка: MUS-2 — аудиодвижок (14.12.2026)
+
+- `src/lib/audio/music.svelte.ts`: `MusicEngine` (`musicEngine` singleton). Граф: `<audio>` + `MediaElementAudioSourceNode` (для файлов и встроенной атмосферы после MUS-10) → `streamGain` → `MediaStreamAudioDestinationNode` и `localGain` → `context.destination`.
+- Громкости разделены: `streamGain = streamVolume/100` уходит пирам, `localGain = localVolume/100 × 0.8`, `localMuted` обнуляет только локальный монитор. `setStreamVolume/setLocalVolume/setLocalMuted`.
+- Файл: `loadFile(ArrayBuffer,{name,mime})` через Blob URL, `preload="auto"`, ожидание `loadedmetadata` (таймаут 10 с), без полного `decodeAudioData`; `duration` из метаданных. `play/pause/resume/restart/setLoop/stop/dispose`; статусы `idle|loading|playing|paused|ended|error`; ошибки `load|play|unsupported`; при `ended` без loop — `ended`, с loop — продолжает.
+- Атмосфера: изначально `atmosphere.ts` синтезировал 6-секундные буферы; в MUS-10 заменено на встроенные CC0 Ogg-лупы (см. раздел MUS-10 ниже).
+- `src/App.svelte`: `musicEngine.dispose()` вызывается при входе, выходе, room-full и onDestroy; `stop()` освобождает трек/Blob URL/узлы, но оставляет поток для паузы.
+- Тесты `src/lib/audio/music.test.ts` (7, fake WebAudio): state machine, loop/ended, громкости/mute, load/play rejection, dispose, атмосфера, MIME.
+- Runtime Tauri dev (WebView2 158, CDP 9700, `custom-test.wav` 2 с): load → paused/duration 2; трек `MediaStreamAudioDestinationNode` live, 48 kHz stereo; play → RMS ~0.142; pause/resume; loop пережил 2.4 с (playing), loop off → ended на 2 с; restart → 0; `streamGain 0.25`, `localGain 0` при localMuted; dispose → idle, stream null.
+- `npm run check` 0/0; **166 тестов / 27 файлов**; Prettier clean. Версия 0.4.2, release build не запускался; UI и транспорт — MUS-3+.
+
+## Фоновая музыка: MUS-3/MUS-4 — транспорт и store (14.12.2026)
+
+- `src/lib/rtc/music.ts`: `MusicState` + нормализация/LWW (`updatedAt`, tie-break по `controllerId`), metadata `{kind:"music"}`.
+- `room.ts`: action `zhako-music`, отдельный поток, `addMusicStream`/`removeMusicStream`, `publishMusicState`/`clearMusicState`/`clearLocalMusicState`; late join и `resync` отправляют поток и state; state принимается только от `controllerId`.
+- `src/lib/rtc/remote-music.ts`: один `<audio>` на слушателя, личные volume/mute, `ended` → очистка.
+- `src/lib/stores/music.svelte.ts`: `musicStore` (`host`/`listener`, takeover по LWW, pause/resume/restart/loop/volume, reset; пауза оставляет поток живым).
+- `App.svelte`: обработчики `onMusicStream`/`onMusicState`, `musicStore.setSelfId`, очистка при join/leave/room-full/onDestroy.
+- Тесты: **173 теста / 28 файлов**, `check` 0/0. Runtime Chrome 3 клиента (`PE7F`): rain → listener у B/C; pause/resume/loop; takeover B с `fire`; late join C; выход B → у всех idle. Версия 0.4.2, release build не запускался.
+
+## Фоновая музыка: MUS-5 — UI (14.12.2026)
+
+- `MusicPanel.svelte`: панель 320 px, системные пресеты (Дождь/Камин/Ветер), «Мои треки» (сортировка, импорт, rename, delete, длительность), карточка «Сейчас играет», Play/Pause, «Сначала», Loop, громкость, mute слушателя, takeover.
+- `ControlBar`/`RoomScreen`: кнопка `Music2` с active при музыке, открытие панели закрывает чат и soundboard; чат/soundboard закрывают музыку.
+- `musicStore.setVolume`: у хоста применяет `musicEngine.setStreamVolume/setLocalVolume`, у слушателя — `remoteMusic.setVolume`; `App.svelte` восстанавливает `settings.music.volume`.
+- Chrome A/B (2/8): синхронизация Play/Pause/Loop/громкости/mute, takeover «Камин», сортировка, Esc. Tauri dev: импорт `custom-test.wav` → 0:02, Play, rename «My Track», delete (файл удалён), громкость 35 → persist в JSON.
+- `check` 0/0, **173 теста / 28 файлов**, Prettier/cargo fmt clean. Версия 0.4.2, release build не запускался.
+- Не проверены: 8 участников, одновременная музыка + screen audio, полный перезапуск.
+
+## Фоновая музыка: MUS-6 — качество и микширование (14.12.2026)
+
+- `opus-sdp.ts`: `installOpusSdpMunging()` патчит `setLocalDescription`/`setRemoteDescription`; в каждой `m=audio` Opus-секции fmtp получает `stereo=1`, `sprop-stereo=1`, `usedtx=0`, `maxaveragebitrate=128000`.
+- `sender-params.ts`: `applyAudioSenderParams` ограничивает музыку 128 kbps, голос — 32 kbps; применяется при connect, late join и resync.
+- `musicEngine`: `contentHint="music"`, `setLocalSinkId`; `remoteMusic`: `setSinkId`; `audio.setOutput` и restore применяют выбранное устройство вывода к голосу, музыке и локальному монитору.
+- `ScreenShareDialog`: при включённом системном звуке и активной музыке показывает предупреждение о возможном дублировании на Windows 10.
+- Chrome A/B, 2/8, атмосфера «Дождь»: fmtp в SDP содержит `stereo=1;sprop-stereo=1;usedtx=0;maxaveragebitrate=128000`; outbound музыка 128 kbps, голос 23 kbps, soundboard-поток 1 kbps; слушатель `active:true, playing:true`, owner A. Предупреждение в диалоге шаринга появляется после галочки «Поделиться системным звуком».
+- `check` 0/0, **177 тестов / 29 файлов**, Prettier/cargo fmt clean. Версия 0.4.2, release build не запускался.
+- Не проверено: активный soundboard + музыка + screen audio одновременно, limiter/ducking не добавлялись, прослушивание на реальных динамиках.
+
+## Фоновая музыка: MUS-7 — сценарии (14.12.2026)
+
+- Chrome A/B/C, 3/8: Pause/Resume/«Сначала» синхронизируются; Loop on пережил 7 с, Loop off → `ended` у хоста и слушателя.
+- Late join: C вышел и вернулся — сразу получил активный «Дождь» и имя ведущего.
+- Выход ведущего: A вышел, B/C очистили музыку (`idle`); presence-timer вызывает `musicStore.onUserLeave` и покрывает аварийный обрыв.
+- Mute микрофона не влияет на музыку; два Play → takeover.
+- MUS-7.8 проверен в Chrome через CDP network emulation: offline 2.5 с у слушателя и у ведущего → `reconnecting`, музыка и track live; online → `connected`, `resync()` вызван 1 раз, поток/состояние сохранились (`rain`, loop, playing), remote `<audio>` `readyState=4`, не на паузе.
+- MUS-7.9 проверен: слушатель в Chrome — `remoteMusic.audio.sinkId` меняется, `readyState=4`, музыка играет; ведущий в Tauri/WebView2 — select «Устройство вывода» меняет `AudioContext.sinkId`, контекст `running`, `outputError=null`, музыка продолжает играть.
+- MUS-7.10 подтверждён MUS-0: звук идёт в фоне, `currentTime` может замирать.
+- `check` 0/0, **177 тестов / 29 файлов**, Prettier/cargo fmt clean. Версия 0.4.2, release build не запускался.
+
+## Фоновая музыка: MUS-8 — тесты и нагрузка (14.12.2026)
+
+- Добавлен `src/lib/stores/music-store.test.ts` (9 тестов): старт хоста, отказ без room/selfId, pause/resume/restart/loop с публикацией, LWW и отбрасывание старых/чужих state, takeover, stop только от контроллера, выход ведущего, natural end, clamp громкости.
+- `settings.test.ts`: добавлен тест отклонения трека >50 МБ, обрезки имени до 80 code points и cap 200 треков.
+- Всего **187 тестов / 30 файлов**; `check` 0/0, Prettier clean.
+- 3 Chrome, `MUS8`: pause/resume/«Сначала» синхронизируются; loop on пережил 8 с, loop off → ended у хоста и слушателей; late join получил активную музыку; после выхода ведущего остальные ушли в idle.
+- 8 клиентов, ведущий B: на каждого из 7 пиров уходит музыка **129.7 kbps**, голос **18.0–18.8 kbps**, soundboard idle **1.2 kbps**; суммарно **~1.04 Mbps**. У слушателя от ведущего **148.5 kbps**, loss 0, jitter 0–1 ms, `remoteMusic.audio.readyState=4`, track live.
+- CPU 8 Chrome-клиентов: **12.06%** от 24 логических ядер (~2.9 ядра); RAM **6887 МБ** на 90 процессов. Все клиенты на одной машине — верхняя граница.
+- Tauri host + 2 Chrome одновременно: музыка 128.4 kbps, голос 32.4 kbps, soundboard 1.2 kbps, screen video 464–483 kbps, screen audio отдельным треком. У зрителя видео 1080p `muted`, screen audio в отдельном manager (volume 0.8), `remoteAudio` содержит только голоса, soundboard-тост доходит.
+- Длинный трек 30:00 (WAV 28 800 044 байт): импорт и `duration=1800`; heap сразу после импорта 88.9 МБ (временный буфер), через 72 с — 29.8 МБ, через 106 с — 29.8 МБ; WebView2 RAM 1035 → 1037 → 1038 МБ; DOM 513 узлов, `<audio>` в DOM 0, позиция растёт.
+- Ограничение: screen audio в fake-capture отдал 0 kbps (трек live, источник тишины); реальный системный звук на слух не проверялся. Версия 0.4.2, release build не запускался.
+
+## Фоновая музыка: MUS-10 — встроенная CC0-атмосфера (14.12.2026)
+
+- Исходники: Freesound CC0 — `rain` 525046 (speakwithanimals), `fire` 729395 (HECKFRICKER), `wind` 454072 (kyles). Для каждого взят 60-секундный фрагмент, стык сведён 2-секундным equal-power кроссфейдом (loop непрерывен), громкость выровнен по ebur128, формат Ogg Opus 64 kbps stereo 48 kHz. Файлы: `src/lib/audio/ambience/{rain,fire,wind}.ogg` (416–443 КБ, всего ~1.28 МБ).
+- Громкость: rain −24.6 LUFS / TP −1.1 dBFS; fire −25.7 / −0.2 (усиление +24 дБ и лимитер, исходные пики клипповали); wind −24.0 / −6.8 (исходник очень тихий, +26 дБ).
+- `src/lib/audio/atmosphere.ts` теперь только константы и карта `atmosphereUrl(preset)` на Vite `?url`-ассеты; генератор шума удалён. `MusicEngine.loadAtmosphere()` асинхронно делает `fetch`, передаёт `ArrayBuffer` в `loadFile({name:preset,mime:"audio/ogg"})` и выставляет `kind:"atmosphere"`, `preset`. Атмосфера использует тот же `<audio>`/`MediaElementAudioSourceNode`, loop/pause/resume/restart/ended, что и пользовательские треки; `AudioBufferSourceNode`-путь удалён.
+- Проверка dev (Chrome A/B, комната `7PF8-...-E5QV`, 2/8): Дождь/Камин/Ветер дают `duration 60.0065`, `status=playing`, `kind=atmosphere`, preset совпадает, исходящий track `live`; у B панель показывает «Сейчас играет / Дождь / Включил(а): …». Ассеты отдаются Vite `200`.
+- Проверка release (WebView2, CDP 9790, сборка с тем же кодом до бампа версии): Дождь/Камин/Ветер грузятся с `http://tauri.localhost/assets/{rain,fire,wind}-*.ogg` (`200`), UI показывает «Сейчас играет», ошибок нет.
+- `THIRD_PARTY_NOTICES.md`: таблица авторов, ссылок и изменений. Тесты: **188 / 30 файлов** (обновлён тест атмосферы, добавлен fetch-fail); `check` 0/0, Prettier/cargo fmt clean.
+- Exe **0.5.0**: `F:\zhako\src-tauri\target\release\zhako.exe`, **8 847 360 байт (8.44 МБ)**, SHA256 `AFF90BDA26BFB84515F9BABDE2B7ECDDF66CD1814E6D4960D0F0E8028BA4E9DE`; JS 501.80 kB (gzip 163.76), CSS 40.54 kB (gzip 10.37). Бюджет ≤9 МБ соблюдён; Vite предупреждает о чанке >500 kB (не ошибка).
+- Релиз 0.5.0: версия поднята в `package.json`/`package-lock.json`, `src-tauri/Cargo.toml`/`Cargo.lock`, `tauri.conf.json`, fallback `ru.ts`; CHANGELOG `[0.5.0]`, README (возможность, ограничения, тег `v0.5.0`), DESIGN §4.14, `TODO-BACKGROUND-MUSIC.md` MUS-9 и Gate закрыты. `check` 0/0, **188 тестов / 30 файлов**, Prettier/cargo fmt clean; release build 0.5.0 успешен.
 
 ## Известные проблемы и ограничения M3–M5
 
