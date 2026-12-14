@@ -3,6 +3,8 @@
     Check,
     CloudRain,
     Flame,
+    Maximize2,
+    Minimize2,
     Music2,
     Pause,
     Pencil,
@@ -32,6 +34,13 @@
   import type { AtmospherePreset } from "../audio/atmosphere";
   import { ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
+  import PanelResizeHandle from "./PanelResizeHandle.svelte";
+  import {
+    MUSIC_PANEL_WIDTH,
+    clampPanelWidth,
+    isPanelWide,
+    togglePanelWidth,
+  } from "../chat/panel-width";
 
   let { open = false, onclose }: { open?: boolean; onclose: () => void } = $props();
 
@@ -47,6 +56,9 @@
   let editingHash = $state<string | null>(null);
   let draftName = $state("");
   let manualLibrary = $state(false);
+  let panelWidth = $state(
+    clampPanelWidth(settings.values.musicWidth, MUSIC_PANEL_WIDTH, window.innerWidth),
+  );
 
   let tracks = $derived(sortMusicTracks(settings.values.music.tracks, settings.values.music.sort));
   let isHost = $derived(musicStore.role === "host");
@@ -72,6 +84,11 @@
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  function setPanelWidth(next: number): void {
+    panelWidth = clampPanelWidth(next, MUSIC_PANEL_WIDTH, window.innerWidth);
+    void settings.update({ musicWidth: panelWidth });
+  }
 
   function presetLabel(preset: AtmospherePreset): string {
     return ru.music.presets[preset];
@@ -241,9 +258,17 @@
     onclick={onclose}
   ></button>
   <aside
-    class="flex w-[320px] shrink-0 flex-col border-l border-z-hairline bg-z-surface-1 max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-20 max-sm:w-[min(340px,100%)]"
+    class="flex w-[320px] shrink-0 flex-col border-l border-z-hairline bg-z-surface-1 max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-20 max-sm:w-[min(340px,100%)] sm:relative sm:w-[var(--music-width)]"
+    style="--music-width: {panelWidth}px"
     aria-label={ru.music.title}
   >
+    <PanelResizeHandle
+      width={panelWidth}
+      spec={MUSIC_PANEL_WIDTH}
+      label={ru.music.resize}
+      onpreview={(next) => (panelWidth = next)}
+      oncommit={setPanelWidth}
+    />
     <header
       class="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-z-hairline px-4"
     >
@@ -254,9 +279,25 @@
         </h2>
         <p class="truncate text-[11px] leading-[1.4] text-z-ink-tertiary">{ru.music.subtitle}</p>
       </div>
-      <IconButton label={ru.music.close} size="sm" onclick={onclose}>
-        <X size={18} />
-      </IconButton>
+      <div class="flex items-center gap-1">
+        <div class="hidden sm:block">
+          <IconButton
+            label={isPanelWide(panelWidth, MUSIC_PANEL_WIDTH) ? ru.music.collapse : ru.music.expand}
+            size="sm"
+            onclick={() =>
+              setPanelWidth(togglePanelWidth(panelWidth, MUSIC_PANEL_WIDTH, window.innerWidth))}
+          >
+            {#if isPanelWide(panelWidth, MUSIC_PANEL_WIDTH)}
+              <Minimize2 size={15} />
+            {:else}
+              <Maximize2 size={15} />
+            {/if}
+          </IconButton>
+        </div>
+        <IconButton label={ru.music.close} size="sm" onclick={onclose}>
+          <X size={18} />
+        </IconButton>
+      </div>
     </header>
 
     <div class="min-h-0 flex-1 overflow-y-auto">

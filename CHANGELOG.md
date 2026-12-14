@@ -2,6 +2,17 @@
 
 All notable changes to zhako are documented here.
 
+## [0.5.1] - 2026-12-14
+
+### Added
+
+- Resizable soundboard and background music panels, matching the chat panel: drag the left edge, use arrow keys/Home/End (Shift for larger steps), double-click to reset, or use the expand/collapse button (default ↔ 520 px). Widths persist per panel (`soundboardWidth`, `musicWidth`).
+
+### Fixed
+
+- Recent rooms search placeholder now fits in full: the field flexes to use available width and renders at the intended 11 px size.
+- Settings dialog widened from 480 px to 560 px.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

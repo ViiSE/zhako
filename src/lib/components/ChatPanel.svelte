@@ -31,14 +31,14 @@
   import EmojiPicker from "./EmojiPicker.svelte";
   import GifImage from "./GifImage.svelte";
   import LinkText from "./LinkText.svelte";
+  import PanelResizeHandle from "./PanelResizeHandle.svelte";
   import { insertEmoji, pushRecent } from "../chat/emoji";
   import type { EmojiEntry } from "../chat/emoji-data";
   import {
-    CHAT_WIDTH_DEFAULT,
-    CHAT_WIDTH_MIN,
-    clampChatWidth,
-    maxChatWidth,
-    toggleChatWidth,
+    CHAT_PANEL_WIDTH,
+    clampPanelWidth,
+    isPanelWide,
+    togglePanelWidth,
   } from "../chat/panel-width";
 
   let {
@@ -64,10 +64,9 @@
   let hasNew = $state(false);
   let dragging = $state(false);
   let dragDepth = 0;
-  let panelWidth = $state(clampChatWidth(settings.values.chatWidth, window.innerWidth));
-  let resizing = $state(false);
-  let resizeStartX = 0;
-  let resizeStartWidth = 0;
+  let panelWidth = $state(
+    clampPanelWidth(settings.values.chatWidth, CHAT_PANEL_WIDTH, window.innerWidth),
+  );
   let copiedId = $state<string | null>(null);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -133,62 +132,8 @@
   }
 
   function setPanelWidth(next: number): void {
-    panelWidth = clampChatWidth(next, window.innerWidth);
+    panelWidth = clampPanelWidth(next, CHAT_PANEL_WIDTH, window.innerWidth);
     void settings.update({ chatWidth: panelWidth });
-  }
-
-  function currentMaxWidth(): number {
-    return maxChatWidth(window.innerWidth);
-  }
-
-  function beginResize(event: PointerEvent): void {
-    if (window.innerWidth < 640) return;
-    event.preventDefault();
-    resizing = true;
-    resizeStartX = event.clientX;
-    resizeStartWidth = panelWidth;
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    document.body.style.userSelect = "none";
-  }
-
-  function moveResize(event: PointerEvent): void {
-    if (!resizing) return;
-    panelWidth = clampChatWidth(
-      resizeStartWidth + (resizeStartX - event.clientX),
-      window.innerWidth,
-    );
-  }
-
-  function endResize(event: PointerEvent): void {
-    if (!resizing) return;
-    resizing = false;
-    const target = event.currentTarget as HTMLElement | null;
-    try {
-      if (target?.hasPointerCapture(event.pointerId)) {
-        target.releasePointerCapture(event.pointerId);
-      }
-    } catch {
-      // Pointer capture can be lost when the window closes mid-drag.
-    }
-    document.body.style.userSelect = "";
-    void settings.update({ chatWidth: panelWidth });
-  }
-
-  function resizeKeydown(event: KeyboardEvent): void {
-    const step = event.shiftKey ? 64 : 16;
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      setPanelWidth(panelWidth + step);
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      setPanelWidth(panelWidth - step);
-    } else if (event.key === "Home") {
-      event.preventDefault();
-      setPanelWidth(CHAT_WIDTH_DEFAULT);
-    } else if (event.key === "End") {
-      event.preventDefault();
-      setPanelWidth(currentMaxWidth());
-    }
   }
 
   async function copyMessage(message: ChatMessage): Promise<void> {
@@ -425,29 +370,13 @@
   ondragleave={onDragLeave}
   ondrop={onDrop}
 >
-  <button
-    type="button"
-    role="slider"
-    aria-orientation="vertical"
-    aria-label={ru.chat.resize}
-    aria-valuemin={CHAT_WIDTH_MIN}
-    aria-valuemax={currentMaxWidth()}
-    aria-valuenow={panelWidth}
-    tabindex="0"
-    class="group absolute inset-y-0 -left-1.5 z-30 hidden w-3 cursor-col-resize touch-none outline-none sm:block {resizing
-      ? 'bg-z-primary/20'
-      : ''}"
-    onpointerdown={beginResize}
-    onpointermove={moveResize}
-    onpointerup={endResize}
-    onpointercancel={endResize}
-    onkeydown={resizeKeydown}
-    ondblclick={() => setPanelWidth(CHAT_WIDTH_DEFAULT)}
-  >
-    <span
-      class="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors duration-[120ms] group-hover:bg-z-primary/60 group-focus-visible:bg-z-primary/60"
-    ></span>
-  </button>
+  <PanelResizeHandle
+    width={panelWidth}
+    spec={CHAT_PANEL_WIDTH}
+    label={ru.chat.resize}
+    onpreview={(next) => (panelWidth = next)}
+    oncommit={setPanelWidth}
+  />
   <span class="sr-only" aria-live="polite">{copiedId ? ru.chat.copied : ""}</span>
   {#if dragging}
     <div
@@ -468,11 +397,12 @@
     </div>
     <div class="hidden sm:block">
       <IconButton
-        label={panelWidth > 420 ? ru.chat.collapse : ru.chat.expand}
+        label={isPanelWide(panelWidth, CHAT_PANEL_WIDTH) ? ru.chat.collapse : ru.chat.expand}
         size="sm"
-        onclick={() => setPanelWidth(toggleChatWidth(panelWidth, window.innerWidth))}
+        onclick={() =>
+          setPanelWidth(togglePanelWidth(panelWidth, CHAT_PANEL_WIDTH, window.innerWidth))}
       >
-        {#if panelWidth > 420}
+        {#if isPanelWide(panelWidth, CHAT_PANEL_WIDTH)}
           <Minimize2 size={15} />
         {:else}
           <Maximize2 size={15} />

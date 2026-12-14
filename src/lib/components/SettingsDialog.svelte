@@ -145,7 +145,7 @@
   onclick={(event) => {
     if (event.target === dialogEl) onclose();
   }}
-  class="m-auto w-[480px] max-w-[calc(100vw-32px)] rounded-z-lg border border-z-hairline-strong bg-z-surface-3 p-0 text-z-ink backdrop:bg-black/60"
+  class="m-auto w-[560px] max-w-[calc(100vw-32px)] rounded-z-lg border border-z-hairline-strong bg-z-surface-3 p-0 text-z-ink backdrop:bg-black/60"
 >
   <header class="flex h-14 items-center justify-between border-b border-z-hairline px-5">
     <h2 class="text-[16px] font-semibold leading-[1.4] tracking-[-0.1px]">{ru.settings.title}</h2>

@@ -2,6 +2,8 @@
   import {
     AudioLines,
     Check,
+    Maximize2,
+    Minimize2,
     Pencil,
     Play,
     Plus,
@@ -24,9 +26,19 @@
   import { settings, type UserSoundRef } from "../stores/settings.svelte";
   import { ru } from "../i18n/ru";
   import IconButton from "./IconButton.svelte";
+  import PanelResizeHandle from "./PanelResizeHandle.svelte";
+  import {
+    SOUNDBOARD_PANEL_WIDTH,
+    clampPanelWidth,
+    isPanelWide,
+    togglePanelWidth,
+  } from "../chat/panel-width";
 
   let { open = false, onclose }: { open?: boolean; onclose: () => void } = $props();
 
+  let panelWidth = $state(
+    clampPanelWidth(settings.values.soundboardWidth, SOUNDBOARD_PANEL_WIDTH, window.innerWidth),
+  );
   let fileInput = $state<HTMLInputElement | null>(null);
   let busyHash = $state<string | null>(null);
   let error = $state("");
@@ -34,6 +46,11 @@
   let draftName = $state("");
 
   let sounds = $derived(settings.values.soundboard.sounds);
+
+  function setPanelWidth(next: number): void {
+    panelWidth = clampPanelWidth(next, SOUNDBOARD_PANEL_WIDTH, window.innerWidth);
+    void settings.update({ soundboardWidth: panelWidth });
+  }
 
   function changeVolume(event: Event): void {
     const value = Number((event.currentTarget as HTMLInputElement).value);
@@ -139,9 +156,17 @@
 
 {#if open}
   <aside
-    class="flex w-[300px] shrink-0 flex-col border-l border-z-hairline bg-z-surface-1 max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-20 max-sm:w-[min(320px,100%)]"
+    class="flex w-[300px] shrink-0 flex-col border-l border-z-hairline bg-z-surface-1 max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-20 max-sm:w-[min(320px,100%)] sm:relative sm:w-[var(--soundboard-width)]"
+    style="--soundboard-width: {panelWidth}px"
     aria-label={ru.soundboard.title}
   >
+    <PanelResizeHandle
+      width={panelWidth}
+      spec={SOUNDBOARD_PANEL_WIDTH}
+      label={ru.soundboard.resize}
+      onpreview={(next) => (panelWidth = next)}
+      oncommit={setPanelWidth}
+    />
     <header
       class="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-z-hairline px-4"
     >
@@ -152,6 +177,24 @@
         </p>
       </div>
       <div class="flex items-center gap-1">
+        <div class="hidden sm:block">
+          <IconButton
+            label={isPanelWide(panelWidth, SOUNDBOARD_PANEL_WIDTH)
+              ? ru.soundboard.collapse
+              : ru.soundboard.expand}
+            size="sm"
+            onclick={() =>
+              setPanelWidth(
+                togglePanelWidth(panelWidth, SOUNDBOARD_PANEL_WIDTH, window.innerWidth),
+              )}
+          >
+            {#if isPanelWide(panelWidth, SOUNDBOARD_PANEL_WIDTH)}
+              <Minimize2 size={15} />
+            {:else}
+              <Maximize2 size={15} />
+            {/if}
+          </IconButton>
+        </div>
         {#if soundboard.playing}
           <IconButton label={ru.soundboard.stop} size="sm" onclick={() => soundboard.stop()}>
             <Square size={15} />

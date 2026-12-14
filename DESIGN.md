@@ -406,10 +406,11 @@ Focus: `outline: 2px solid primary; outline-offset: 2px` — всегда, да�
 ### 4.10 Soundboard panel
 
 - Вход — `AudioLines` в control bar; повторное нажатие закрывает панель,
-  открытие чата тоже закрывает soundboard. Панель 300px справа, как чат:
+  открытие чата тоже закрывает soundboard. Панель 300px справа (resizable как чат:
+  280–640px, default 300, expand/collapse 300 ↔ 520, ширина сохраняется),
   `surface-1`, граница `hairline`, overlay на узком окне.
-- Заголовок «Мои звуки» + caption «Слышат все участники»; справа Add, Stop
-  (только во время звука) и X.
+- Заголовок «Мои звуки» + caption «Слышат все участники»; справа expand/collapse
+  (desktop), Add, Stop (только во время звука) и X.
 - Громкость — range 0–100 сразу под шапкой, значение моноширинным.
 - Строка звука: имя, Play (`primary/10`), rename, delete; пустое состояние —
   «Пока нет своих звуков» и hint про mp3/ogg/wav 5 МБ / 30 секунд.
@@ -454,7 +455,8 @@ Focus: `outline: 2px solid primary; outline-offset: 2px` — всегда, да�
 ### 4.14 Music panel
 
 - Вход — `Music2` в control bar; active при открытой панели или активной музыке.
-  Панель 320px справа, `surface-1`, граница `hairline`, overlay на узком окне.
+  Панель 320px справа (resizable как чат: 280–640px, default 320, expand/collapse
+  320 ↔ 520, ширина сохраняется), `surface-1`, граница `hairline`, overlay на узком окне.
   Открытие музыки закрывает чат и soundboard; чат/soundboard закрывают музыку.
 - Карточка «Сейчас играет» / «Пауза»: название трека или пресета, у слушателя
   «Включил(а): имя». Хост видит Play/Pause, «Сначала», Loop (`aria-pressed`),

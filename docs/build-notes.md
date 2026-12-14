@@ -1,6 +1,6 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-14. Этап: **0.5.0; SQLite-история, комнаты, soundboard, аватарки, вложения, IMG-полировка, звук при шаринге экрана, диагностика экрана, изменяемая панель чата и фоновая музыка с CC0-атмосферой**.
+Обновлено: 2026-12-14. Этап: **0.5.1; SQLite-история, комнаты, soundboard, аватарки, вложения, IMG-полировка, звук при шаринге экрана, диагностика экрана, изменяемые панели чата/soundboard/музыки, фоновая музыка с CC0-атмосферой и UI-полировка (поиск комнат, широкие настройки)**.
 
 ## Окружение
 
@@ -457,6 +457,19 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - `THIRD_PARTY_NOTICES.md`: таблица авторов, ссылок и изменений. Тесты: **188 / 30 файлов** (обновлён тест атмосферы, добавлен fetch-fail); `check` 0/0, Prettier/cargo fmt clean.
 - Exe **0.5.0**: `F:\zhako\src-tauri\target\release\zhako.exe`, **8 847 360 байт (8.44 МБ)**, SHA256 `AFF90BDA26BFB84515F9BABDE2B7ECDDF66CD1814E6D4960D0F0E8028BA4E9DE`; JS 501.80 kB (gzip 163.76), CSS 40.54 kB (gzip 10.37). Бюджет ≤9 МБ соблюдён; Vite предупреждает о чанке >500 kB (не ошибка).
 - Релиз 0.5.0: версия поднята в `package.json`/`package-lock.json`, `src-tauri/Cargo.toml`/`Cargo.lock`, `tauri.conf.json`, fallback `ru.ts`; CHANGELOG `[0.5.0]`, README (возможность, ограничения, тег `v0.5.0`), DESIGN §4.14, `TODO-BACKGROUND-MUSIC.md` MUS-9 и Gate закрыты. `check` 0/0, **188 тестов / 30 файлов**, Prettier/cargo fmt clean; release build 0.5.0 успешен.
+
+## UI-полировка 0.5.1 (14.12.2026)
+
+- `JoinScreen.svelte`: поле поиска по недавним комнатам теперь `flex-1 min-w-0` с `sm:max-w-[240px]` и явным `font-size: 11px` (универсальный сброс `input { font: inherit }` перебивал `text-[11px]`). Полный placeholder «Поиск по названию или коду» помещается: текст 157 px при доступных 166 px (Chrome, окно 1084 px, секция 420 px).
+- `SettingsDialog.svelte`: ширина диалога увеличена с 480 до 560 px; на окне 1084 px `horizontalOverflow: false`, максимум `calc(100vw - 32px)` сохранён.
+- Новый `PanelResizeHandle.svelte` — общий handle для чата, soundboard и музыки: drag за левый край (280–640 px, max = viewport − 360), стрелки ←/→ (шаг 16, Shift 64), Home/End, двойной клик — сброс к default, кнопка «Развернуть/Свернуть» (default ↔ 520 px).
+- `src/lib/chat/panel-width.ts` обобщён: `PanelWidthSpec`, `CHAT_PANEL_WIDTH`, `MUSIC_PANEL_WIDTH`, `SOUNDBOARD_PANEL_WIDTH`, `clampPanelWidth`, `togglePanelWidth`, `isPanelWide`; старые chat-функции и константы сохранены.
+- `settings.svelte.ts`: `soundboardWidth` (default 300) и `musicWidth` (default 320) добавлены в `SettingsValues`, `DEFAULTS`, `normalizeSettingsValues` (clamp 280–640); сохраняются в `zhako-settings.json`/localStorage.
+- `SoundboardPanel.svelte` и `MusicPanel.svelte`: `sm:relative`, CSS-переменная ширины, handle и кнопка expand/collapse (только desktop `sm:block`); на узком окне панели остаются overlay как раньше. Новые строки `resize/expand/collapse` в `ru.soundboard` и `ru.music`.
+- Runtime Chrome (CDP 9801, окно 1084 px): soundboard 300 → drag 400 → expand 520 → collapse 300; музыка 320 → drag 420 → collapse 320 → expand 520; чат 320 → drag 400 → expand 520 → collapse 320; ширины сохраняются в localStorage и переживают reload. Скриншоты `.artifacts/ui051-{join,settings,room-music}.png`.
+- Тесты: `panel-width.test.ts` расширен (music/soundboard bounds, toggle, `isPanelWide`), `settings.test.ts` — дефолты/clamp/невалидные значения; всего **191 тест / 30 файлов**, `check` 0/0, Prettier/cargo fmt clean.
+- Release build **0.5.1** успешен (Rust release 1m 55s): JS **504.67 kB** (gzip 164.40), CSS **40.64 kB** (gzip 10.39); Vite warning о чанке >500 kB — не ошибка. Exe: `F:\zhako\src-tauri\target\release\zhako.exe`, **8 848 384 байта (8.44 MiB / 8.85 МБ)**, SHA256 `9D2429B84864745E7B37099DC7235D15B566BA0F3757E335FA1F2122AE4FCA2D`; бюджет ≤9 МБ соблюдён.
+- Tauri release smoke (WebView2, CDP 9810, окно 720 px): диалог настроек 560 px, `innerWidth 720`; музыка 320 px → клавиша ← 336 px → «Развернуть» клампится к 360 px (max = 720 − 360), кнопка expand остаётся. После теста `musicWidth` в `target/release/zhako-settings.json` возвращён на 320.
 
 ## Известные проблемы и ограничения M3–M5
 

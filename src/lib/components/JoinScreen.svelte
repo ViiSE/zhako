@@ -161,14 +161,14 @@
             {ru.join.recentTitle}
           </h2>
           {#if settings.values.rooms.length > 3}
-            <label class="relative flex h-7 w-40 items-center">
+            <label class="relative flex h-7 min-w-0 flex-1 items-center sm:max-w-[240px]">
               <Search size={13} class="pointer-events-none absolute left-2 text-z-ink-tertiary" />
               <input
                 bind:value={query}
                 aria-label={ru.join.recentSearch}
                 placeholder={ru.join.recentSearch}
                 class="h-7 w-full rounded-z-sm border border-z-hairline bg-z-surface-1 pl-7 pr-2 text-[11px] text-z-ink placeholder:text-z-ink-tertiary focus:border-z-primary"
-                style="outline: none;"
+                style="outline: none; font-size: 11px;"
               />
             </label>
           {/if}

@@ -174,3 +174,20 @@ describe("music library normalization", () => {
     expect(value.tracks.find((track) => track.hash === "long")?.name).toHaveLength(80);
   });
 });
+
+describe("side panel widths", () => {
+  it("defaults and clamps music and soundboard panel widths", () => {
+    const defaults = normalizeSettingsValues({});
+    expect(defaults.chatWidth).toBe(320);
+    expect(defaults.musicWidth).toBe(320);
+    expect(defaults.soundboardWidth).toBe(300);
+
+    const narrow = normalizeSettingsValues({ musicWidth: 50, soundboardWidth: 5000 });
+    expect(narrow.musicWidth).toBe(280);
+    expect(narrow.soundboardWidth).toBe(640);
+
+    const invalid = normalizeSettingsValues({ musicWidth: "wide" as never, soundboardWidth: NaN });
+    expect(invalid.musicWidth).toBe(320);
+    expect(invalid.soundboardWidth).toBe(300);
+  });
+});
