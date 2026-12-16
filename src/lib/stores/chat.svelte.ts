@@ -24,9 +24,16 @@ import {
   loadOlderHistory,
   readHistoryAttachment,
   saveHistoryAttachment,
+  searchHistory,
   type HistoryRecord,
   type HistoryUsageInfo,
 } from "../chat/history";
+import {
+  buildRecordSearchText,
+  normalizeSearchQuery,
+  SEARCH_DEBOUNCE_MS,
+  SEARCH_PAGE_SIZE,
+} from "../chat/search";
 import { peerNameFor, selfNameFor } from "../rtc/name";
 import {
   PinError,
@@ -80,6 +87,13 @@ export class ChatStore {
   pinsOpen = $state(false);
   pinsLoading = $state(false);
   pinError = $state<string | null>(null);
+  searchOpen = $state(false);
+  searchQuery = $state("");
+  searchResults = $state<ChatMessage[]>([]);
+  searchLoading = $state(false);
+  searchLoadingMore = $state(false);
+  searchHasMore = $state(false);
+  searchError = $state<string | null>(null);
 
   private sentAt: number[] = [];
   private rateTimer: ReturnType<typeof setTimeout> | null = null;
@@ -88,6 +102,8 @@ export class ChatStore {
   private attachmentControllers = new Map<string, AbortController>();
   private highlightTimer: ReturnType<typeof setTimeout> | null = null;
   private jumpToken = 0;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+  private searchToken = 0;
 
   toggle(): void {
     this.open = !this.open;
@@ -95,6 +111,7 @@ export class ChatStore {
       this.markRead();
     } else {
       this.pinsOpen = false;
+      this.closeSearch();
     }
   }
 
@@ -106,6 +123,7 @@ export class ChatStore {
   closePanel(): void {
     this.open = false;
     this.pinsOpen = false;
+    this.closeSearch();
   }
 
   markRead(): void {
@@ -190,6 +208,167 @@ export class ChatStore {
 
   clearJumpError(): void {
     this.jumpError = null;
+  }
+
+  openSearch(): void {
+    this.searchOpen = true;
+    this.pinsOpen = false;
+    this.jumpError = null;
+  }
+
+  closeSearch(): void {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+    this.searchToken += 1;
+    this.searchOpen = false;
+    this.searchQuery = "";
+    this.searchResults = [];
+    this.searchLoading = false;
+    this.searchLoadingMore = false;
+    this.searchHasMore = false;
+    this.searchError = null;
+  }
+
+  clearSearchInput(): void {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+    this.searchToken += 1;
+    this.searchQuery = "";
+    this.searchResults = [];
+    this.searchLoading = false;
+    this.searchLoadingMore = false;
+    this.searchHasMore = false;
+    this.searchError = null;
+  }
+
+  setSearchQuery(query: string): void {
+    this.searchQuery = query;
+    this.searchError = null;
+    this.jumpError = null;
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+    const token = ++this.searchToken;
+    this.searchResults = [];
+    this.searchLoadingMore = false;
+    this.searchHasMore = false;
+    if (!normalizeSearchQuery(query)) {
+      this.searchLoading = false;
+      return;
+    }
+    this.searchLoading = true;
+    this.searchTimer = setTimeout(() => {
+      this.searchTimer = null;
+      void this.executeSearch(token, false);
+    }, SEARCH_DEBOUNCE_MS);
+  }
+
+  /** Runs the current query immediately (used by tests and retries). */
+  async runSearch(): Promise<void> {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+    const token = ++this.searchToken;
+    this.searchError = null;
+    this.searchResults = [];
+    this.searchLoadingMore = false;
+    this.searchHasMore = false;
+    if (!normalizeSearchQuery(this.searchQuery)) {
+      this.searchLoading = false;
+      return;
+    }
+    this.searchLoading = true;
+    await this.executeSearch(token, false);
+  }
+
+  async loadMoreSearchResults(): Promise<void> {
+    const roomId = this.historyRoomId;
+    if (
+      !this.searchOpen ||
+      !roomId ||
+      this.searchLoading ||
+      this.searchLoadingMore ||
+      !this.searchHasMore ||
+      !settings.values.history.enabled
+    ) {
+      return;
+    }
+    this.searchLoadingMore = true;
+    await this.executeSearch(this.searchToken, true);
+  }
+
+  private async executeSearch(token: number, append: boolean): Promise<void> {
+    const roomId = this.historyRoomId;
+    const rawQuery = this.searchQuery;
+    const normalized = normalizeSearchQuery(rawQuery);
+    if (!roomId || !normalized) {
+      if (token === this.searchToken) {
+        this.searchLoading = false;
+        this.searchLoadingMore = false;
+      }
+      return;
+    }
+
+    try {
+      if (!settings.values.history.enabled) {
+        const results = [...this.messages].reverse().filter((message) =>
+          buildRecordSearchText({
+            text: message.text,
+            name: this.messageAuthorName(message),
+            attachmentName: message.attachment?.name,
+          }).includes(normalized),
+        );
+        if (
+          token !== this.searchToken ||
+          this.historyRoomId !== roomId ||
+          this.searchQuery !== rawQuery
+        ) {
+          return;
+        }
+        this.searchResults = results;
+        this.searchHasMore = false;
+        this.searchError = null;
+        return;
+      }
+
+      const offset = append ? this.searchResults.length : 0;
+      const page = await searchHistory(roomId, rawQuery, SEARCH_PAGE_SIZE, offset);
+      if (
+        token !== this.searchToken ||
+        this.historyRoomId !== roomId ||
+        this.searchQuery !== rawQuery
+      ) {
+        return;
+      }
+      const known = new Set(append ? this.searchResults.map((message) => message.id) : []);
+      const incoming = this.toHistorical(
+        page.records.filter((record) => !known.has(record.id)),
+        this.historySelfId,
+        known,
+      );
+      this.searchResults = append ? [...this.searchResults, ...incoming] : incoming;
+      this.searchHasMore = page.hasMore;
+      this.searchError = null;
+    } catch {
+      if (token === this.searchToken && this.historyRoomId === roomId) {
+        this.searchError = ru.chat.searchFailed;
+        if (!append) {
+          this.searchResults = [];
+          this.searchHasMore = false;
+        }
+      }
+    } finally {
+      if (token === this.searchToken) {
+        if (append) this.searchLoadingMore = false;
+        else this.searchLoading = false;
+      }
+    }
   }
 
   private setHighlight(id: string): void {
@@ -394,6 +573,7 @@ export class ChatStore {
     this.jumpToken += 1;
     this.clearHighlight();
     this.jumpError = null;
+    this.closeSearch();
     this.historyRoomId = roomId;
     this.historyCount = 0;
     this.historyHasMore = false;
@@ -505,6 +685,7 @@ export class ChatStore {
     this.jumpToken += 1;
     this.clearHighlight();
     this.jumpError = null;
+    this.closeSearch();
     this.dropHistoricalMessages();
     this.historyCount = 0;
     this.historyHasMore = false;
@@ -517,6 +698,7 @@ export class ChatStore {
     this.jumpToken += 1;
     this.clearHighlight();
     this.jumpError = null;
+    this.closeSearch();
     this.dropHistoricalMessages();
     this.historyCount = 0;
     this.historyHasMore = false;
@@ -668,6 +850,7 @@ export class ChatStore {
     this.jumpToken += 1;
     this.clearHighlight();
     this.jumpError = null;
+    this.closeSearch();
     for (const controller of this.attachmentControllers.values()) controller.abort();
     this.attachmentControllers.clear();
     this.outgoingAttachments.clear();

@@ -20,6 +20,9 @@ const MAX_PIN_AUTHOR_CHARS: usize = 64;
 const MAX_PIN_ATTACHMENT_CHARS: usize = 255;
 const MAX_PIN_MIME_CHARS: usize = 100;
 const MAX_PINS_PER_ROOM: i64 = 100;
+const SEARCH_MIN_CHARS: usize = 2;
+const SEARCH_MAX_CHARS: usize = 200;
+const SEARCH_MAX_LIMIT: i64 = 100;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +56,13 @@ pub struct HistoryContext {
     pub records: Vec<String>,
     pub has_older: bool,
     pub has_newer: bool,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HistorySearch {
+    pub records: Vec<String>,
+    pub has_more: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -235,6 +245,17 @@ fn migrate(connection: &mut Connection) -> Result<(), String> {
 fn validate_room(room: &str) -> Result<(), String> {
     safe_name(room)?;
     Ok(())
+}
+
+fn normalize_search_query(query: &str) -> Result<String, String> {
+    let trimmed = query.trim();
+    let chars = trimmed.chars().count();
+    if !(SEARCH_MIN_CHARS..=SEARCH_MAX_CHARS).contains(&chars)
+        || trimmed.chars().any(char::is_control)
+    {
+        return Err("invalid search query".into());
+    }
+    Ok(normalize_search_text(trimmed))
 }
 
 fn validate_body(body: &str) -> Result<(), String> {
@@ -479,6 +500,39 @@ fn context_around(
     }))
 }
 
+fn search_messages(
+    connection: &Connection,
+    room: &str,
+    query: &str,
+    limit: i64,
+    offset: i64,
+) -> Result<HistorySearch, String> {
+    validate_room(room)?;
+    let normalized = normalize_search_query(query)?;
+    let limit = limit.clamp(1, SEARCH_MAX_LIMIT);
+    let offset = offset.max(0);
+    let mut statement = connection
+        .prepare(
+            "SELECT body FROM messages
+             WHERE room_id = ?1 AND instr(search_text, ?2) > 0
+             ORDER BY at DESC, id DESC
+             LIMIT ?3 OFFSET ?4",
+        )
+        .map_err(|error| format!("cannot prepare history search: {error}"))?;
+    let rows = statement
+        .query_map(params![room, normalized, limit + 1, offset], |row| {
+            row.get::<_, String>(0)
+        })
+        .map_err(|error| format!("cannot run history search: {error}"))?;
+    let mut records = Vec::new();
+    for row in rows {
+        records.push(row.map_err(|error| format!("cannot read history search: {error}"))?);
+    }
+    let has_more = records.len() as i64 > limit;
+    records.truncate(limit as usize);
+    Ok(HistorySearch { records, has_more })
+}
+
 fn text_bytes(connection: &Connection, room: Option<&str>) -> Result<u64, String> {
     let bytes: i64 = match room {
         Some(room) => connection
@@ -700,6 +754,25 @@ pub fn history_db_context(
         &message_id,
         i64::from(before.min(500)),
         i64::from(after.min(500)),
+    )
+}
+
+#[tauri::command]
+pub fn history_db_search(
+    app: AppHandle,
+    room: String,
+    query: String,
+    limit: u32,
+    offset: u32,
+) -> Result<HistorySearch, String> {
+    validate_room(&room)?;
+    let connection = open(&app)?;
+    search_messages(
+        &connection,
+        &room,
+        &query,
+        i64::from(limit),
+        i64::from(offset),
     )
 }
 
@@ -1330,5 +1403,136 @@ mod tests {
         assert_eq!(context_ids(&only), vec!["a"]);
         assert!(!only.has_older);
         assert!(only.has_newer);
+    }
+
+    fn insert_search_message(
+        connection: &Connection,
+        room: &str,
+        id: &str,
+        at: i64,
+        text: &str,
+        name: &str,
+        attachment: Option<&str>,
+    ) {
+        let mut value = serde_json::json!({
+            "id": id,
+            "at": at,
+            "text": text,
+            "userId": format!("user-{id}"),
+            "name": name,
+        });
+        if let Some(attachment_name) = attachment {
+            value["attachment"] = serde_json::json!({
+                "name": attachment_name,
+                "mime": "image/png",
+                "size": 1,
+                "width": 1,
+                "height": 1,
+                "sha256": "a".repeat(64),
+            });
+        }
+        let body = value.to_string();
+        let search_text = search_text_from_body(&body);
+        connection
+            .execute(
+                "INSERT INTO messages (id, room_id, at, body, search_text)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, room, at, body, search_text],
+            )
+            .expect("insert search message");
+    }
+
+    fn search_ids(result: &HistorySearch) -> Vec<String> {
+        result
+            .records
+            .iter()
+            .map(|body| {
+                serde_json::from_str::<Value>(body)
+                    .unwrap()
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap()
+                    .to_string()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn search_finds_text_author_and_attachment_case_insensitively() {
+        let connection = memory();
+        insert_search_message(
+            &connection,
+            "room",
+            "m1",
+            100,
+            "Привет Мир",
+            "Аня",
+            Some("Фото.PNG"),
+        );
+        insert_search_message(
+            &connection,
+            "room",
+            "m2",
+            200,
+            "hello world",
+            "Bob",
+            Some("Cat.JPG"),
+        );
+        insert_search_message(
+            &connection,
+            "room",
+            "m3",
+            300,
+            "100%% __test__",
+            "Аня",
+            None,
+        );
+        insert_search_message(&connection, "other", "x1", 400, "Привет Мир", "Аня", None);
+
+        let ids =
+            |query: &str| search_ids(&search_messages(&connection, "room", query, 50, 0).unwrap());
+        assert_eq!(ids("привет"), vec!["m1"]);
+        assert_eq!(ids("ПРИВЕТ"), vec!["m1"]);
+        assert_eq!(ids("мир"), vec!["m1"]);
+        assert_eq!(ids("аня"), vec!["m3", "m1"]);
+        assert_eq!(ids("фото"), vec!["m1"]);
+        assert_eq!(ids("cat.jpg"), vec!["m2"]);
+        assert_eq!(ids("%%"), vec!["m3"]);
+        assert_eq!(ids("__"), vec!["m3"]);
+        assert_eq!(ids("hello"), vec!["m2"]);
+        assert!(ids("missing").is_empty());
+    }
+
+    #[test]
+    fn search_paginates_and_does_not_cross_field_boundaries() {
+        let connection = memory();
+        insert_search_message(&connection, "room", "m1", 100, "alpha", "Аня", None);
+        insert_search_message(&connection, "room", "m2", 200, "alpha two", "Аня", None);
+        insert_search_message(&connection, "room", "m3", 300, "alpha three", "Аня", None);
+
+        let first = search_messages(&connection, "room", "alpha", 2, 0).unwrap();
+        assert_eq!(search_ids(&first), vec!["m3", "m2"]);
+        assert!(first.has_more);
+        let second = search_messages(&connection, "room", "alpha", 2, 2).unwrap();
+        assert_eq!(search_ids(&second), vec!["m1"]);
+        assert!(!second.has_more);
+
+        // Fields are joined with a newline that the query validation rejects.
+        assert!(search_messages(&connection, "room", "alpha\nАня", 50, 0).is_err());
+    }
+
+    #[test]
+    fn search_validates_query_room_and_limits() {
+        let connection = memory();
+        insert_search_message(&connection, "room", "m1", 100, "hello", "Bob", None);
+
+        for query in ["", "a", " a ", "bad\nquery", &"x".repeat(201)] {
+            assert!(search_messages(&connection, "room", query, 50, 0).is_err());
+        }
+        assert!(search_messages(&connection, "../room", "hello", 50, 0).is_err());
+        assert!(search_messages(&connection, "room", &"x".repeat(200), 50, 0).is_ok());
+
+        let clamped = search_messages(&connection, "room", "hello", 0, 0).unwrap();
+        assert_eq!(search_ids(&clamped), vec!["m1"]);
     }
 }

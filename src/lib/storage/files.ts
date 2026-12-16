@@ -161,6 +161,21 @@ export async function historyDbContext(
   });
 }
 
+export type HistorySearchPage = {
+  records: string[];
+  hasMore: boolean;
+};
+
+export async function historyDbSearch(
+  room: string,
+  query: string,
+  limit = 50,
+  offset = 0,
+): Promise<HistorySearchPage> {
+  requireDesktop();
+  return invoke<HistorySearchPage>("history_db_search", { room, query, limit, offset });
+}
+
 export async function historyDbCount(room: string): Promise<number> {
   requireDesktop();
   return invoke<number>("history_db_count", { room });

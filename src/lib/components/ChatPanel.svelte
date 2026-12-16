@@ -11,12 +11,14 @@
     Pin,
     PinOff,
     RotateCcw,
+    Search,
     Send,
     Smile,
     X,
   } from "@lucide/svelte";
   import { CHAT_MAX_LENGTH, type ChatMessage } from "../rtc/chat";
   import type { PinnedMessage } from "../chat/pins";
+  import { buildSnippet, normalizeSearchQuery, splitHighlight } from "../chat/search";
   import {
     ATTACHMENT_MAX_BYTES,
     AttachmentError,
@@ -73,8 +75,24 @@
   let copiedId = $state<string | null>(null);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let jumpingId = $state<string | null>(null);
+  let searchInputEl = $state<HTMLInputElement | undefined>();
 
   let canSend = $derived((draft.trim().length > 0 || prepared !== null) && !chat.rateLimited);
+  let searchQueryEntered = $derived(chat.searchQuery.trim().length > 0);
+  let searchQueryValid = $derived(normalizeSearchQuery(chat.searchQuery) !== null);
+  let searchStatus = $derived(
+    !chat.searchOpen
+      ? ""
+      : chat.searchLoading
+        ? ru.chat.searchLoading
+        : chat.searchError
+          ? chat.searchError
+          : chat.searchResults.length > 0
+            ? ru.chat.searchResults(chat.searchResults.length)
+            : searchQueryValid
+              ? ru.chat.searchEmpty
+              : "",
+  );
 
   onMount(() => {
     scrollToBottom();
@@ -89,6 +107,11 @@
       }
       if (emojiOpen) {
         emojiOpen = false;
+        event.preventDefault();
+        return;
+      }
+      if (chat.searchOpen) {
+        chat.closeSearch();
         event.preventDefault();
         return;
       }
@@ -202,9 +225,42 @@
     chat.pinsOpen = !chat.pinsOpen;
     if (chat.pinsOpen) {
       emojiOpen = false;
+      chat.closeSearch();
       void chat.loadPins();
     } else {
       chat.clearPinError();
+    }
+  }
+
+  function toggleSearch(): void {
+    if (chat.searchOpen) {
+      chat.closeSearch();
+      return;
+    }
+    chat.openSearch();
+    chat.pinsOpen = false;
+    emojiOpen = false;
+    void tick().then(() => searchInputEl?.focus());
+  }
+
+  function onSearchInput(event: Event): void {
+    chat.setSearchQuery((event.currentTarget as HTMLInputElement).value);
+  }
+
+  function clearSearchInput(): void {
+    chat.clearSearchInput();
+    void tick().then(() => searchInputEl?.focus());
+  }
+
+  async function goToSearchResult(messageId: string): Promise<void> {
+    if (jumpingId) return;
+    jumpingId = messageId;
+    chat.clearJumpError();
+    try {
+      const ok = await chat.jumpToMessage(messageId);
+      if (ok) chat.closeSearch();
+    } finally {
+      jumpingId = null;
     }
   }
 
@@ -479,8 +535,22 @@
     </div>
     <button
       type="button"
+      data-search-toggle
+      class="ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-z-md transition-colors duration-[120ms] {chat.searchOpen
+        ? 'bg-z-primary text-z-on-primary hover:bg-z-primary-hover'
+        : 'bg-z-surface-2 text-z-ink hover:bg-z-surface-3'}"
+      aria-label={chat.searchOpen ? ru.chat.searchClose : ru.chat.searchOpen}
+      aria-expanded={chat.searchOpen}
+      aria-controls="chat-search"
+      title={ru.chat.searchOpen}
+      onclick={toggleSearch}
+    >
+      <Search size={15} />
+    </button>
+    <button
+      type="button"
       data-pin-toggle
-      class="relative ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-z-md transition-colors duration-[120ms] {chat.pinsOpen
+      class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-z-md transition-colors duration-[120ms] {chat.pinsOpen
         ? 'bg-z-primary text-z-on-primary hover:bg-z-primary-hover'
         : 'bg-z-surface-2 text-z-ink hover:bg-z-surface-3'}"
       aria-label={ru.chat.pinnedCount(chat.pins.length)}
@@ -517,6 +587,40 @@
       <X size={15} />
     </IconButton>
   </header>
+
+  {#if chat.searchOpen}
+    <div
+      id="chat-search"
+      class="flex h-10 shrink-0 items-center gap-2 border-b border-z-hairline px-3"
+      role="search"
+    >
+      <Search size={14} class="shrink-0 text-z-ink-tertiary" aria-hidden="true" />
+      <input
+        bind:this={searchInputEl}
+        type="text"
+        value={chat.searchQuery}
+        oninput={onSearchInput}
+        placeholder={ru.chat.searchPlaceholder}
+        aria-label={ru.chat.searchPlaceholder}
+        maxlength={200}
+        autocomplete="off"
+        spellcheck="false"
+        class="min-w-0 flex-1 bg-transparent text-z-ink placeholder:text-z-ink-tertiary focus:outline-none"
+        style="font-size: 12px"
+      />
+      {#if chat.searchQuery}
+        <button
+          type="button"
+          class="grid h-6 w-6 shrink-0 place-items-center rounded-[4px] text-z-ink-tertiary transition-colors hover:bg-z-surface-3 hover:text-z-ink"
+          aria-label={ru.chat.searchClear}
+          title={ru.chat.searchClear}
+          onclick={clearSearchInput}
+        >
+          <X size={13} />
+        </button>
+      {/if}
+    </div>
+  {/if}
 
   {#if chat.pinsOpen}
     <section
@@ -613,7 +717,131 @@
       aria-live="polite"
       aria-relevant="additions"
     >
-      {#if chat.messages.length === 0}
+      {#if chat.searchOpen}
+        <div class="space-y-2" role="region" aria-label={ru.chat.searchOpen}>
+          <span class="sr-only" aria-live="polite">{searchStatus}</span>
+          {#if !settings.values.history.enabled}
+            <p
+              class="rounded-z-md border border-z-hairline bg-z-surface-2 px-3 py-2 text-[11px] leading-[1.45] text-z-ink-subtle"
+            >
+              {ru.chat.searchSessionOnly}
+            </p>
+          {/if}
+          {#if searchQueryEntered && !searchQueryValid}
+            <p class="px-2 py-8 text-center text-[11px] leading-[1.5] text-z-ink-subtle">
+              {ru.chat.searchHint}
+            </p>
+          {:else if chat.searchLoading}
+            <p
+              class="flex items-center justify-center gap-2 py-8 text-[11px] text-z-ink-subtle"
+              role="status"
+            >
+              <Loader2 size={13} class="animate-spin" />
+              {ru.chat.searchLoading}
+            </p>
+          {:else if chat.searchError}
+            <p
+              class="rounded-z-md border border-z-hairline bg-z-surface-2 px-3 py-2 text-[11px] leading-[1.45] text-z-danger"
+              role="alert"
+            >
+              {chat.searchError}
+            </p>
+          {:else if chat.searchResults.length === 0}
+            <p class="px-2 py-8 text-center text-[11px] leading-[1.5] text-z-ink-subtle">
+              {searchQueryValid ? ru.chat.searchEmpty : ru.chat.searchHint}
+            </p>
+          {:else}
+            {#each chat.searchResults as result (result.id)}
+              <button
+                type="button"
+                class="block w-full rounded-z-md border border-z-hairline bg-z-surface-2 p-2.5 text-left transition-colors duration-[120ms] hover:bg-z-surface-3 disabled:cursor-wait disabled:opacity-60"
+                disabled={jumpingId !== null}
+                onclick={() => void goToSearchResult(result.id)}
+                aria-label={`${ru.chat.searchGo}: ${messageName(result)}`}
+              >
+                <span class="flex items-center gap-2">
+                  <span
+                    class="grid h-5 w-5 shrink-0 place-items-center rounded-full text-[9px] font-semibold leading-none text-z-ink ring-1 ring-inset ring-white/10"
+                    style="background-color: {avatarColor(result.userId)}"
+                    aria-hidden="true"
+                  >
+                    {#if messageAvatar(result)}
+                      <img
+                        src={messageAvatar(result)}
+                        alt=""
+                        class="h-full w-full rounded-full object-cover"
+                      />
+                    {:else}
+                      {messageInitials(result)}
+                    {/if}
+                  </span>
+                  <span class="min-w-0 flex-1 truncate text-[11px] font-medium text-z-ink">
+                    {#each splitHighlight(messageName(result), chat.searchQuery) as segment}
+                      {#if segment.match}<mark
+                          class="rounded-[2px] bg-z-primary/35 px-0.5 text-z-ink"
+                        >
+                          {segment.text}
+                        </mark>{:else}{segment.text}{/if}
+                    {/each}
+                  </span>
+                  <time class="shrink-0 font-mono text-[10px] leading-[1.4] text-z-ink-tertiary">
+                    {formatTime(result.at)}
+                  </time>
+                </span>
+                {#if result.text}
+                  <span
+                    class="mt-1 line-clamp-2 block whitespace-pre-wrap break-words text-[12px] leading-[1.45] text-z-ink-muted"
+                  >
+                    {#each buildSnippet(result.text, chat.searchQuery) as segment}
+                      {#if segment.match}<mark
+                          class="rounded-[2px] bg-z-primary/35 px-0.5 text-z-ink"
+                        >
+                          {segment.text}
+                        </mark>{:else}{segment.text}{/if}
+                    {/each}
+                  </span>
+                {/if}
+                {#if result.attachment}
+                  <span
+                    class="mt-1 flex items-center gap-1 text-[10px] leading-[1.4] text-z-ink-tertiary"
+                  >
+                    <ImagePlus size={11} class="shrink-0" aria-hidden="true" />
+                    <span class="truncate">
+                      {#each splitHighlight(result.attachment.name, chat.searchQuery) as segment}
+                        {#if segment.match}<mark
+                            class="rounded-[2px] bg-z-primary/35 px-0.5 text-z-ink"
+                          >
+                            {segment.text}
+                          </mark>{:else}{segment.text}{/if}
+                      {/each}
+                    </span>
+                  </span>
+                {/if}
+              </button>
+            {/each}
+            {#if chat.searchHasMore}
+              <div class="pt-1 text-center">
+                <button
+                  type="button"
+                  class="rounded-full border border-z-hairline bg-z-surface-2 px-3 py-1 text-[11px] text-z-ink-muted transition-colors hover:bg-z-surface-3 disabled:cursor-wait disabled:opacity-60"
+                  disabled={chat.searchLoadingMore}
+                  onclick={() => void chat.loadMoreSearchResults()}
+                >
+                  {chat.searchLoadingMore ? ru.chat.loadingOlder : ru.chat.searchShowMore}
+                </button>
+              </div>
+            {/if}
+          {/if}
+          {#if chat.jumpError}
+            <p
+              class="rounded-z-md border border-z-hairline bg-z-surface-2 px-3 py-2 text-[11px] leading-[1.45] text-z-warning"
+              role="alert"
+            >
+              {chat.jumpError}
+            </p>
+          {/if}
+        </div>
+      {:else if chat.messages.length === 0}
         <div class="grid h-full place-items-center px-4 text-center">
           <div>
             <MessageCircle size={24} class="mx-auto text-z-ink-tertiary" aria-hidden="true" />
@@ -855,9 +1083,9 @@
   <div class="shrink-0 border-t border-z-hairline p-3">
     {#if chat.error}
       <p class="mb-2 text-[11px] leading-[1.4] text-z-danger" role="status">{chat.error}</p>
-    {:else if chat.jumpError && !chat.pinsOpen}
+    {:else if chat.jumpError && !chat.pinsOpen && !chat.searchOpen}
       <p class="mb-2 text-[11px] leading-[1.4] text-z-warning" role="status">{chat.jumpError}</p>
-    {:else if chat.pinError && !chat.pinsOpen}
+    {:else if chat.pinError && !chat.pinsOpen && !chat.searchOpen}
       <p class="mb-2 text-[11px] leading-[1.4] text-z-danger" role="status">{chat.pinError}</p>
     {:else if chat.rateLimited}
       <p class="mb-2 text-[11px] leading-[1.4] text-z-warning" role="status">
@@ -919,7 +1147,10 @@
           active={emojiOpen}
           onclick={() => {
             emojiOpen = !emojiOpen;
-            if (emojiOpen) chat.pinsOpen = false;
+            if (emojiOpen) {
+              chat.pinsOpen = false;
+              chat.closeSearch();
+            }
           }}
         >
           <Smile size={17} />

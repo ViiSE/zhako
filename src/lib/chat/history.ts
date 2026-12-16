@@ -9,6 +9,7 @@ import {
   historyDbCount,
   historyDbMigrate,
   historyDbPage,
+  historyDbSearch,
   historyDbTrim,
   historyDbUsage,
   storageAvailable,
@@ -16,6 +17,7 @@ import {
   type HistoryUsage,
 } from "../storage/files";
 import { normalizeDisplayName } from "../rtc/name";
+import { buildRecordSearchText, normalizeSearchQuery } from "./search";
 
 export const HISTORY_MAX_BYTES = 50 * 1024 * 1024;
 export const HISTORY_DEFAULT_DAYS = 30;
@@ -213,6 +215,44 @@ export async function loadHistoryContext(
     records: all.slice(start, end),
     hasOlder: start > 0,
     hasNewer: end < all.length,
+  };
+}
+
+export type HistorySearchResult = {
+  records: HistoryRecord[];
+  hasMore: boolean;
+};
+
+export async function searchHistory(
+  roomId: string,
+  query: string,
+  limit = 50,
+  offset = 0,
+): Promise<HistorySearchResult> {
+  const normalized = normalizeSearchQuery(query);
+  if (!normalized) throw new Error("invalid search query");
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+  const safeOffset = Math.max(0, Math.floor(offset));
+
+  if (storageAvailable()) {
+    const page = await historyDbSearch(roomId, query, safeLimit, safeOffset);
+    return { records: parseLines(page.records), hasMore: page.hasMore };
+  }
+
+  const raw = localStorage.getItem(storageKey(roomId)) ?? "";
+  const matches = parseHistory(raw, 0)
+    .filter(
+      (record) =>
+        buildRecordSearchText({
+          text: record.text,
+          name: record.name,
+          attachmentName: record.attachment?.name,
+        }).includes(normalized) === true,
+    )
+    .sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  return {
+    records: matches.slice(safeOffset, safeOffset + safeLimit),
+    hasMore: matches.length > safeOffset + safeLimit,
   };
 }
 

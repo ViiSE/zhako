@@ -403,6 +403,7 @@ pub fn run() {
             history_db::history_db_append,
             history_db::history_db_page,
             history_db::history_db_context,
+            history_db::history_db_search,
             history_db::history_db_count,
             history_db::history_db_usage,
             history_db::history_db_trim,
