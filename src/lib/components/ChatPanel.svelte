@@ -8,12 +8,15 @@
     Maximize2,
     MessageCircle,
     Minimize2,
+    Pin,
+    PinOff,
     RotateCcw,
     Send,
     Smile,
     X,
   } from "@lucide/svelte";
   import { CHAT_MAX_LENGTH, type ChatMessage } from "../rtc/chat";
+  import type { PinnedMessage } from "../chat/pins";
   import {
     ATTACHMENT_MAX_BYTES,
     AttachmentError,
@@ -69,6 +72,7 @@
   );
   let copiedId = $state<string | null>(null);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  let jumpingId = $state<string | null>(null);
 
   let canSend = $derived((draft.trim().length > 0 || prepared !== null) && !chat.rateLimited);
 
@@ -88,10 +92,23 @@
         event.preventDefault();
         return;
       }
+      if (chat.pinsOpen) {
+        chat.pinsOpen = false;
+        event.preventDefault();
+        return;
+      }
       event.preventDefault();
       chat.closePanel();
     };
     window.addEventListener("keydown", onKeydown);
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (!chat.pinsOpen) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("[data-pin-popover], [data-pin-toggle]")) return;
+      chat.pinsOpen = false;
+    };
+    window.addEventListener("pointerdown", onPointerDown);
 
     const preventFileNavigation = (event: DragEvent) => {
       if (event.dataTransfer && Array.from(event.dataTransfer.types).includes("Files")) {
@@ -102,6 +119,7 @@
     window.addEventListener("drop", preventFileNavigation);
     return () => {
       window.removeEventListener("keydown", onKeydown);
+      window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("dragover", preventFileNavigation);
       window.removeEventListener("drop", preventFileNavigation);
       if (prepared) URL.revokeObjectURL(prepared.previewUrl);
@@ -115,7 +133,7 @@
     if (count === lastCount) return;
     const grew = count > lastCount;
     lastCount = count;
-    if (!grew) return;
+    if (!grew || chat.highlightedId) return;
 
     const latest = chat.messages[count - 1];
     if (atBottom || latest?.self) {
@@ -124,6 +142,26 @@
     } else {
       hasNew = true;
     }
+  });
+
+  $effect(() => {
+    const target = chat.highlightedId;
+    if (!target) return;
+    hasNew = false;
+    void tick().then(() => {
+      if (!listEl || chat.highlightedId !== target) return;
+      const node = Array.from(listEl.querySelectorAll<HTMLElement>("[data-message-id]")).find(
+        (element) => element.dataset.messageId === target,
+      );
+      if (!node) return;
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      node.scrollIntoView({
+        block: "center",
+        inline: "nearest",
+        behavior: reduced ? "auto" : "smooth",
+      });
+      atBottom = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 24;
+    });
   });
 
   function scrollToBottom(): void {
@@ -158,6 +196,40 @@
       copiedId = null;
       copyTimer = undefined;
     }, 1500);
+  }
+
+  function togglePins(): void {
+    chat.pinsOpen = !chat.pinsOpen;
+    if (chat.pinsOpen) {
+      emojiOpen = false;
+      void chat.loadPins();
+    } else {
+      chat.clearPinError();
+    }
+  }
+
+  function pinPreview(pin: PinnedMessage): string {
+    if (pin.text) return pin.text;
+    return pin.attachmentName ? `${ru.chat.pinnedAttachment} · ${pin.attachmentName}` : "";
+  }
+
+  async function goToPin(messageId: string): Promise<void> {
+    if (jumpingId) return;
+    jumpingId = messageId;
+    chat.clearJumpError();
+    try {
+      const ok = await chat.jumpToMessage(messageId);
+      if (ok) {
+        chat.pinsOpen = false;
+        chat.clearPinError();
+      }
+    } finally {
+      jumpingId = null;
+    }
+  }
+
+  async function unpinFromList(messageId: string): Promise<void> {
+    await chat.unpinMessage(messageId);
   }
 
   function handleScroll(): void {
@@ -198,6 +270,14 @@
     if (listEl) listEl.scrollTop += listEl.scrollHeight - before;
   }
 
+  async function loadNewer(): Promise<void> {
+    await chat.loadNewer();
+    await tick();
+    atBottom = true;
+    hasNew = false;
+    scrollToBottom();
+  }
+
   function handleKeydown(event: KeyboardEvent): void {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
@@ -206,6 +286,8 @@
 
   function handleInput(): void {
     if (chat.error) chat.clearError();
+    if (chat.jumpError) chat.clearJumpError();
+    if (chat.pinError) chat.clearPinError();
   }
 
   function attachmentMessage(error: unknown): string {
@@ -395,6 +477,28 @@
       </h2>
       <p class="truncate text-[11px] leading-[1.4] text-z-ink-tertiary">{ru.chat.subtitle}</p>
     </div>
+    <button
+      type="button"
+      data-pin-toggle
+      class="relative ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-z-md transition-colors duration-[120ms] {chat.pinsOpen
+        ? 'bg-z-primary text-z-on-primary hover:bg-z-primary-hover'
+        : 'bg-z-surface-2 text-z-ink hover:bg-z-surface-3'}"
+      aria-label={ru.chat.pinnedCount(chat.pins.length)}
+      aria-expanded={chat.pinsOpen}
+      aria-controls="chat-pins-popover"
+      title={ru.chat.pinnedTitle}
+      onclick={togglePins}
+    >
+      <Pin size={15} />
+      {#if chat.pins.length > 0}
+        <span
+          class="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-z-ink px-1 font-mono text-[9px] font-semibold leading-none text-z-canvas"
+          aria-hidden="true"
+        >
+          {chat.pins.length > 99 ? "99+" : chat.pins.length}
+        </span>
+      {/if}
+    </button>
     <div class="hidden sm:block">
       <IconButton
         label={isPanelWide(panelWidth, CHAT_PANEL_WIDTH) ? ru.chat.collapse : ru.chat.expand}
@@ -413,6 +517,93 @@
       <X size={15} />
     </IconButton>
   </header>
+
+  {#if chat.pinsOpen}
+    <section
+      id="chat-pins-popover"
+      data-pin-popover
+      class="absolute left-2 right-2 top-[60px] z-40 flex max-h-[min(60vh,380px)] flex-col overflow-hidden rounded-z-lg border border-z-hairline-strong bg-z-surface-3 sm:left-3 sm:right-auto sm:w-[300px]"
+      aria-label={ru.chat.pinnedTitle}
+    >
+      <div class="flex h-10 shrink-0 items-center gap-1.5 border-b border-z-hairline px-3">
+        <Pin size={13} class="text-z-primary" aria-hidden="true" />
+        <h3 class="min-w-0 flex-1 truncate text-[12px] font-semibold leading-[1.4] text-z-ink">
+          {ru.chat.pinnedTitle}
+        </h3>
+        <span class="shrink-0 font-mono text-[10px] text-z-ink-tertiary">{chat.pins.length}</span>
+      </div>
+      <div class="min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
+        {#if chat.pinsLoading && chat.pins.length === 0}
+          <p
+            class="flex items-center justify-center gap-2 py-6 text-[11px] text-z-ink-subtle"
+            role="status"
+          >
+            <Loader2 size={13} class="animate-spin" />
+            {ru.chat.pinnedLoading}
+          </p>
+        {:else if chat.pins.length === 0}
+          <p class="px-2 py-6 text-center text-[11px] leading-[1.5] text-z-ink-subtle">
+            {ru.chat.pinnedEmpty}
+          </p>
+        {:else}
+          {#each chat.pins as pin (pin.messageId)}
+            <article class="rounded-z-md border border-z-hairline bg-z-surface-2 p-2.5">
+              <div class="flex items-baseline gap-2">
+                <span class="truncate text-[11px] font-medium leading-[1.4] text-z-ink">
+                  {pin.authorName}
+                </span>
+                <time class="shrink-0 font-mono text-[10px] leading-[1.4] text-z-ink-tertiary">
+                  {formatTime(pin.at)}
+                </time>
+              </div>
+              <p
+                class="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-[12px] leading-[1.45] text-z-ink-muted"
+              >
+                {pinPreview(pin)}
+              </p>
+              {#if pin.text && pin.attachmentName}
+                <p class="mt-1 truncate text-[10px] leading-[1.4] text-z-ink-tertiary">
+                  {ru.chat.pinnedAttachmentLabel(pin.attachmentName)}
+                </p>
+              {/if}
+              <div class="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  class="inline-flex h-7 items-center gap-1 rounded-z-md bg-z-primary px-2.5 text-[11px] font-medium text-z-on-primary transition-colors duration-[120ms] hover:bg-z-primary-hover disabled:opacity-50"
+                  disabled={jumpingId !== null}
+                  onclick={() => void goToPin(pin.messageId)}
+                >
+                  {#if jumpingId === pin.messageId}
+                    <Loader2 size={11} class="animate-spin" />
+                  {/if}
+                  {ru.chat.pinnedGo}
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex h-7 items-center gap-1 rounded-z-md border border-z-hairline bg-z-surface-3 px-2 text-[11px] text-z-ink-muted transition-colors duration-[120ms] hover:bg-z-surface-2 hover:text-z-ink disabled:opacity-50"
+                  disabled={jumpingId !== null}
+                  onclick={() => void unpinFromList(pin.messageId)}
+                >
+                  <PinOff size={11} />
+                  {ru.chat.pinnedUnpin}
+                </button>
+              </div>
+            </article>
+          {/each}
+        {/if}
+      </div>
+      {#if chat.pinError || chat.jumpError}
+        <p
+          class="shrink-0 border-t border-z-hairline px-3 py-2 text-[11px] leading-[1.4] {chat.pinError
+            ? 'text-z-danger'
+            : 'text-z-warning'}"
+          role="alert"
+        >
+          {chat.pinError ?? chat.jumpError}
+        </p>
+      {/if}
+    </section>
+  {/if}
 
   <div class="relative min-h-0 flex-1">
     <div
@@ -434,6 +625,18 @@
         </div>
       {:else}
         <div class="space-y-3">
+          {#if chat.historyHasNewer}
+            <div class="pb-1 text-center">
+              <button
+                type="button"
+                class="rounded-full border border-z-hairline bg-z-surface-2 px-3 py-1 text-[11px] text-z-ink-muted transition-colors hover:bg-z-surface-3 disabled:cursor-wait disabled:opacity-60"
+                disabled={chat.historyLoadingNewer}
+                onclick={() => void loadNewer()}
+              >
+                {chat.historyLoadingNewer ? ru.chat.loadingOlder : ru.chat.backToLatest}
+              </button>
+            </div>
+          {/if}
           {#if chat.historyHasMore}
             <div class="pb-1 text-center">
               <button
@@ -447,6 +650,7 @@
             </div>
           {/if}
           {#each chat.messages as message, index (message.id)}
+            {@const pinned = chat.isPinned(message.id)}
             {#if message.historical && (index === 0 || !chat.messages[index - 1]?.historical)}
               <div
                 class="flex items-center gap-2 py-1 text-[10px] uppercase tracking-[0.08em] text-z-ink-tertiary"
@@ -458,7 +662,12 @@
               </div>
             {/if}
             <div
-              class="group flex items-end gap-2 {message.self ? 'justify-end' : 'justify-start'}"
+              class="group flex items-end gap-2 {message.self
+                ? 'justify-end'
+                : 'justify-start'} {chat.highlightedId === message.id
+                ? 'rounded-z-md bg-z-primary/10 ring-1 ring-z-primary/50'
+                : ''}"
+              data-message-id={message.id}
             >
               {#if !message.self}
                 <div
@@ -490,6 +699,22 @@
                   <time class="shrink-0 font-mono text-[10px] leading-[1.4] text-z-ink-tertiary">
                     {formatTime(message.at)}
                   </time>
+                  <button
+                    type="button"
+                    class="-my-1 grid h-5 w-5 shrink-0 place-items-center rounded-[4px] transition-colors duration-[120ms] hover:bg-z-surface-3 focus-visible:opacity-100 {pinned
+                      ? 'text-z-primary hover:text-z-primary-hover'
+                      : 'text-z-ink-tertiary hover:text-z-ink opacity-100 sm:opacity-0 sm:group-hover:opacity-100'}"
+                    aria-label={pinned ? ru.chat.unpinMessage : ru.chat.pinMessage}
+                    aria-pressed={pinned}
+                    title={pinned ? ru.chat.unpinMessage : ru.chat.pinMessage}
+                    onclick={() => void chat.togglePin(message)}
+                  >
+                    {#if pinned}
+                      <PinOff size={12} />
+                    {:else}
+                      <Pin size={12} />
+                    {/if}
+                  </button>
                   {#if message.text}
                     <button
                       type="button"
@@ -630,6 +855,10 @@
   <div class="shrink-0 border-t border-z-hairline p-3">
     {#if chat.error}
       <p class="mb-2 text-[11px] leading-[1.4] text-z-danger" role="status">{chat.error}</p>
+    {:else if chat.jumpError && !chat.pinsOpen}
+      <p class="mb-2 text-[11px] leading-[1.4] text-z-warning" role="status">{chat.jumpError}</p>
+    {:else if chat.pinError && !chat.pinsOpen}
+      <p class="mb-2 text-[11px] leading-[1.4] text-z-danger" role="status">{chat.pinError}</p>
     {:else if chat.rateLimited}
       <p class="mb-2 text-[11px] leading-[1.4] text-z-warning" role="status">
         {ru.chat.rateLimited}
@@ -688,7 +917,10 @@
         <IconButton
           label={ru.emoji.open}
           active={emojiOpen}
-          onclick={() => (emojiOpen = !emojiOpen)}
+          onclick={() => {
+            emojiOpen = !emojiOpen;
+            if (emojiOpen) chat.pinsOpen = false;
+          }}
         >
           <Smile size={17} />
         </IconButton>

@@ -2,6 +2,13 @@
 
 All notable changes to zhako are documented here.
 
+## [Unreleased]
+
+### Added
+
+- Pinned chat messages: each participant keeps their own local list (up to 100 per room) in `pins` inside the local SQLite history; pins are stored as message snapshots and survive restart and history trim/clear. Header Pin button with a counter opens a popover with "Перейти" and "Открепить"; "Перейти" jumps to the message, loading the SQLite context when it is outside the current 200-message window, and highlights it for 2 seconds. A pinned message missing from history shows "Сообщение больше не в истории." Browser builds use a `localStorage` fallback.
+- Local chat history schema v2: messages now carry a normalized `search_text` field (text, author name, attachment name) ready for chat search.
+
 ## [0.5.2] - 2026-12-15
 
 ### Changed

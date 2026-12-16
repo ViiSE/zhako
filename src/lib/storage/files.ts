@@ -140,6 +140,27 @@ export async function historyDbPage(
   return invoke<string[]>("history_db_page", { room, beforeAt, limit });
 }
 
+export type HistoryContextPage = {
+  records: string[];
+  hasOlder: boolean;
+  hasNewer: boolean;
+};
+
+export async function historyDbContext(
+  room: string,
+  messageId: string,
+  before = 100,
+  after = 100,
+): Promise<HistoryContextPage | null> {
+  requireDesktop();
+  return invoke<HistoryContextPage | null>("history_db_context", {
+    room,
+    messageId,
+    before,
+    after,
+  });
+}
+
 export async function historyDbCount(room: string): Promise<number> {
   requireDesktop();
   return invoke<number>("history_db_count", { room });
@@ -161,6 +182,37 @@ export async function historyDbTrim(
 export async function historyDbClear(room?: string | null): Promise<number> {
   requireDesktop();
   return invoke<number>("history_db_clear", { room: room ?? null });
+}
+
+export type HistoryPin = {
+  messageId: string;
+  at: number;
+  pinnedAt: number;
+  userId: string;
+  authorName: string;
+  text: string;
+  attachmentName: string | null;
+  attachmentMime: string | null;
+};
+
+export async function historyDbPin(room: string, pin: HistoryPin): Promise<void> {
+  requireDesktop();
+  await invoke("history_db_pin", { room, pin });
+}
+
+export async function historyDbUnpin(room: string, messageId: string): Promise<number> {
+  requireDesktop();
+  return invoke<number>("history_db_unpin", { room, messageId });
+}
+
+export async function historyDbPins(room: string): Promise<HistoryPin[]> {
+  requireDesktop();
+  return invoke<HistoryPin[]>("history_db_pins", { room });
+}
+
+export async function historyDbPinCount(room: string): Promise<number> {
+  requireDesktop();
+  return invoke<number>("history_db_pin_count", { room });
 }
 
 export async function historyDbMigrate(): Promise<HistoryMigration> {

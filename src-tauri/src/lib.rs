@@ -402,10 +402,15 @@ pub fn run() {
             history_clear_all,
             history_db::history_db_append,
             history_db::history_db_page,
+            history_db::history_db_context,
             history_db::history_db_count,
             history_db::history_db_usage,
             history_db::history_db_trim,
             history_db::history_db_clear,
+            history_db::history_db_pin,
+            history_db::history_db_unpin,
+            history_db::history_db_pins,
+            history_db::history_db_pin_count,
             history_db::history_db_migrate
         ])
         .setup(|app| {

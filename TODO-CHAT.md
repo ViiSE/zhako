@@ -1,7 +1,9 @@
 # TODO — текстовый чат (ephemeral, без истории)
 
-> Статус: **реализовано 13.12.2026**. Чат без истории, сообщения живут только в памяти текущей сессии.
+> Статус: базовый чат реализован 13.12.2026; затем добавлены локальная история (SQLite), вложения, эмодзи и ссылки. **17.12.2026 PIN (закреплённые сообщения, разделы 11 и 13) реализован и проверен; SEARCH (поиск по чату, раздел 12) — запланирован, не начат.** Решения по вопросам приняты (раздел 14).
 > Основа: [`docs/path-a.md`](docs/path-a.md), [`DESIGN.md`](DESIGN.md). Транспорт — тот же P2P mesh, без нового сервера.
+
+> Ниже разделы 1–10 — исторический план первой версии чата (ephemeral). Актуальная история хранится локально в `zhako-data/history.sqlite3`, загружается страницами по 200 в окно до 1000 сообщений; PIN и SEARCH опираются на это хранилище.
 
 ## 1. Цель и границы
 
@@ -198,6 +200,209 @@ type ChatMessage = {
 - Сохранять ли последние N сообщений в памяти при сворачивании панели? (Да, в памяти сессии.)
 - Нужен ли ник в сообщении, если он уже в плитке? (Да, для читаемости.)
 
-## 10. Текущая точка
+## 10. Текущая точка (первая версия)
 
 Реализовано 13.12.2026. Остались финальный прогон проверок/сборки и запись размера в `docs/build-notes.md`.
+
+---
+
+## 11. Feature — закреплённые сообщения (PIN)
+
+**Идея:** в контексте комнаты пользователь закрепляет нужные сообщения, чтобы не искать их в истории. У каждого участника свой локальный набор закреплённых; другие пользователи его не видят, по сети ничего не рассылается.
+
+### Границы и решения
+
+- Закреплённые принадлежат **локальной установке/профилю** и комнате (`roomId`), а не нику: смена имени не сбрасывает закреплённые. В комнате с другим `roomId` — другой набор.
+- Хранятся локально в `zhako-data/history.sqlite3` (таблица `pins`), в браузерной версии — fallback в `localStorage` (как история).
+- Закрепление переживает перезапуск, выход/повторный вход, догрузку старых страниц и trim истории за счёт **снимка сообщения**, а не только ссылки на `messages.id`.
+- Одна кнопка-иконка `Pin` в шапке панели чата открывает список закреплённых; у каждого элемента есть «Перейти» и «Открепить». Переход — через общий механизм JUMP (раздел 13): открыть чат при необходимости, догрузить контекст, прокрутить к сообщению и подсветить его.
+- Закреплять можно и сообщение без текста (например, только изображение): в списке показывается заглушка «Изображение»/имя файла, «Перейти» ведёт к самому сообщению.
+- Лимит: **100 закреплённых на комнату**; порядок — недавно закреплённые сверху (решение 17.12.2026).
+- Новых сетевых action/зависимостей нет; всё локально. Отдельного звука/тоста на закрепление не требуется (можно короткий тост/aria-live, без звука).
+
+### Модель
+
+```ts
+type PinnedMessage = {
+  messageId: string;
+  at: number;                 // время сообщения
+  pinnedAt: number;           // время закрепления (для сортировки)
+  userId: string;
+  authorName: string;         // имя на момент закрепления
+  text: string;               // снимок текста (≤1000 code points)
+  attachmentName?: string;    // если было вложение без текста/с текстом
+  attachmentMime?: string;
+};
+```
+
+Таблица SQLite (миграция `user_version` 1 → 2):
+
+```sql
+CREATE TABLE pins (
+  room_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  pinned_at INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  user_id TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  text TEXT NOT NULL,
+  attachment_name TEXT,
+  attachment_mime TEXT,
+  PRIMARY KEY (room_id, message_id)
+);
+CREATE INDEX pins_room_pinned_at ON pins(room_id, pinned_at DESC);
+```
+
+### Решение PIN-0.1 (17.12.2026)
+
+**Фактическая схема сейчас (`src-tauri/src/history_db.rs`):**
+- `messages(id TEXT PRIMARY KEY, room_id TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL, attachment_path TEXT)`; индексы `idx_messages_room_at(room_id, at)` и `idx_messages_at(at)`; `meta(key, value)`; `PRAGMA user_version = 1`.
+- `open()` при каждом открытии ставит `busy_timeout=5s`, `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, затем вызывает `init_schema(&Connection)`.
+- **Важно:** текущий `init_schema` выполняет `CREATE TABLE IF NOT EXISTS ...` и затем безусловно пишет `PRAGMA user_version = 1`. Для v2 это надо заменить на версионный мигратор, иначе он будет откатывать версию уже обновлённой БД.
+- `history_db_clear`/`trim` удаляют только строки `messages`; `pins` не должны иметь FK на `messages`, чтобы снимки переживали очистку. `cleanup_attachments` смотрит только на `messages.attachment_path` и не затрагивается.
+- Страницы сейчас читаются `ORDER BY at DESC LIMIT`, без tie-break по `id`; для JUMP-контекста и стабильной пагинации стоит использовать `(at, id)` (учесть в JUMP-2).
+
+**Как делать общую миграцию v2 (PIN + SEARCH):**
+1. В `open()` после pragmas вызывать `migrate(&mut connection)` вместо `init_schema`; `open()` возвращает `Connection`, соединение делаем `mut`.
+2. Читать `PRAGMA user_version`; ветки:
+   - `0` (новая БД) — создать итоговую схему v2 целиком (`messages` сразу с `search_text`, индексы, `meta`, `pins`, `pins_room_pinned_at`) и выставить `user_version = 2`; через v1 не ходить.
+   - `1` — `BEGIN IMMEDIATE` (rusqlite `TransactionBehavior::Immediate`), внутри транзакции перечитать версию, затем одной транзакцией: `ALTER TABLE messages ADD COLUMN search_text TEXT NOT NULL DEFAULT ''`, `CREATE TABLE IF NOT EXISTS pins (...)`, `CREATE INDEX IF NOT EXISTS pins_room_pinned_at ...`, backfill `search_text`, `PRAGMA user_version = 2`, commit. При ошибке — rollback, БД остаётся v1; повторный запуск безопасен.
+   - `2` — no-op (обязательно не сбрасывать версию и не выполнять DDL; при желании проверить наличие объектов).
+   - `> 2` — вернуть ошибку «БД новее приложения», не изменять файл.
+3. Для устойчивости к частично созданной/старой схеме внутри миграции использовать `CREATE TABLE/INDEX IF NOT EXISTS` и проверять колонку через `PRAGMA table_info(messages)` перед `ALTER TABLE`; backfill идемпотентен (повторный `UPDATE ... SET search_text = ?` по всем строкам безопасен).
+4. Конкурентные открытия: каждый Tauri-command открывает своё соединение, поэтому v1→v2 идёт через `BEGIN IMMEDIATE` и повторное чтение `user_version` под write-lock; `busy_timeout=5s` ждёт соседний процесс/поток, после захвата второй мигрант видит v2 и выходит.
+5. Backfill `search_text` (для SEARCH) — в Rust: `serde_json::from_str::<Value>(body)`, взять `text` (string), `name` (string), `attachment.name` (string), склеить через `\n`, нормализовать `NFC + to_lowercase()` и записать в `search_text`. Нужна зависимость `unicode-normalization` (в Rust std нет NFC); для этого добавить точную версию в `src-tauri/Cargo.toml` при SEARCH-1.1. Битый JSON/нестроковые поля → `search_text = ''`, строку не удалять.
+6. `history_db_usage`: `dbBytes` включает размер БД с `pins` автоматически; `textBytes`/`messageCount`/лимиты истории по-прежнему считаются только по `messages`. Лимит 100 pin-записей на комнату проверяется в `history_db_pin`.
+7. **Тесты миграции:** собрать в памяти БД v1 вручную (без `init_schema` v2), вставить сообщения с JSON `body`, вызвать `migrate`, проверить `user_version=2`, колонку `search_text`, таблицу `pins`, backfill (текст/имя/вложение/кириллица/битый JSON); повторный `migrate` — no-op; новая БД сразу v2; `user_version=3` → ошибка без изменений; ошибка внутри транзакции откатывает всё.
+
+### Задачи
+
+- [x] **PIN-0.1** Сверена текущая схема `history_db.rs` и принято решение по общей миграции v2 (см. «Решение PIN-0.1» выше).
+- [x] **PIN-0.2** Решено (17.12.2026): закреплённые остаются как снимки и **не удаляются** при trim/retention/«Очистить комнату»/«Очистить всё»; если сообщение исчезло из истории, текст виден в списке, а «Перейти» показывает «Сообщение больше не в истории» (см. раздел 14).
+- [x] **PIN-1.1** Rust: миграция v2 (`migrate`, общая с SEARCH-1.1) — таблица `pins`, индекс `pins_room_pinned_at`, `search_text` в `messages` + backfill; проверка `PinnedMessage` (id ≤128, user_id ≤128, автор ≤64, текст ≤1000 code points, вложение ≤255, mime ≤100, пустой снимок запрещён), лимит 100 закреплённых на комнату через `ensure_pin_limit` (проверяется в `history_db_pin` на PIN-1.2). `unicode-normalization` 0.1.26; `history_db_append`/JSONL-импорт заполняют `search_text`. `cargo test --lib`: 11 passed.
+- [x] **PIN-1.2** Rust-команды `history_db_pin(room, pin)`, `history_db_unpin(room, message_id) -> u64`, `history_db_pins(room) -> Vec<PinnedMessage>`, `history_db_pin_count(room) -> i64` добавлены и зарегистрированы в `lib.rs`. `history_db_pin`: `validate_room` + `validate_pin_snapshot`, `BEGIN IMMEDIATE`, проверка существования пары `(room_id, message_id)` (повторный pin — no-op, снимок не перезаписывается), `ensure_pin_limit` только для новой записи, `INSERT`, commit. `unpin` возвращает число удалённых строк (0 если не было), валидирует `message_id`; `pins` сортирует `pinned_at DESC, message_id ASC`, camelCase JSON. `cargo test --lib`: **15 passed** (добавлены roundtrip/порядок/идемпотентность/unpin, изоляция комнат и сохранение pin после удаления messages, лимит 100 только для новых pin, валидация до вставки).
+- [x] **PIN-1.3** TS-обёртки `historyDbPin`, `historyDbUnpin`, `historyDbPins`, `historyDbPinCount` и тип `HistoryPin` добавлены в `src/lib/storage/files.ts`; в `src/lib/chat/pins.ts` — `PinnedMessage = HistoryPin`, `normalizePinnedMessage`/`normalizePinnedMessages`, `sortPinnedMessages`, `PinError` (`invalid`/`limit`/`storage`) и константы лимитов. Валидация зеркалит Rust: id/userId ≤128 байт, автор ≤64 code points, текст ≤1000 code points и ≤1 МиБ, вложение ≤255, mime ≤100, trim автора/вложения/mime, пустой снимок запрещён; лимит `PINS_MAX_PER_ROOM = 100`.
+- [x] **PIN-1.4** Browser fallback в `pins.ts`: `localStorage`-ключ `zhako-pins-v1:<roomId>`, `loadPinnedMessages`, `pinMessage` (идемпотентно, повторный pin возвращает существующий снимок, лимит 100 только для нового id), `unpinMessage` (возвращает число удалённых), `pinCount`. Нормализация/дедупликация/сортировка/кэп при чтении, битый JSON → `[]`, ошибки `localStorage.setItem` → `PinError("storage")`, комнаты изолированы. Tauri-путь использует команды PIN-1.2 и маппит `limit reached` → `PinError("limit")`.
+- [x] **PIN-1.5** Rust-тесты в `history_db.rs` (**16 passed**): миграция v1→v2 с backfill, идемпотентность, v3 reject, валидация снимка, лимит по комнатам, roundtrip/порядок/idempotent pin/unpin, изоляция комнат и сохранение pin после удаления messages, спецсимволы/кириллица/эмодзи и `message_id` `../weird:"id\{}[]` не ломает JSON. TS-тесты `src/lib/chat/pins.test.ts` (10 тестов; всего **201 тест / 31 файл**): нормализация/лимиты, сортировка/дедуп/кэп, browser fallback, лимит только для новых, битый JSON, ошибки storage.
+- [x] **PIN-2.1** `ChatStore`: поля `pins`, `pinsOpen`, `pinsLoading`, `pinError`, `isPinned(id)`, `loadPins()`, `pinMessage(message)`, `unpinMessage(id)`, `togglePin(message)`, `clearPinError()`; `setHistoryContext` сбрасывает и запускает `loadPins()` до проверки `history.enabled`; `reset()` и `closePanel()` очищают in-memory состояние; загрузка проверяет актуальность `historyRoomId`.
+- [x] **PIN-2.2** Снимок из `ChatMessage` (`pinSnapshot`): `id`, `at`, `pinnedAt`, `userId`, имя через `messageAuthorName` (`message.name` / self `displayName` / peer / fallback «Гость XXXX»), `text`, `attachment.name`/`mime`; работает для своих/чужих и исторических сообщений.
+- [x] **PIN-2.3** `loadPins`/`pinMessage` работают при `history.enabled=false` (снимок идёт в `pins`/localStorage, не в `messages`); звук/PTT не задействованы. Проверено unit-тестом.
+- [x] **PIN-2.4** `room.ts` не изменялся: pin/unpin только локальные, сетевых action/presence нет.
+- [x] **PIN-3.1** В `ChatPanel` у ряда сообщения добавлен `data-message-id={message.id}`; JUMP ищет DOM-узел перебором `dataset.messageId` (без `CSS.escape`), подсветка — `ring-1 ring-z-primary/50 + bg-z-primary/10`.
+- [x] **PIN-4.1** Кнопка `Pin`/`PinOff` в строке имени/времени каждого сообщения (рядом с копированием): hover/focus, на touch видна всегда, `aria-label`/`aria-pressed`; у закреплённого всегда `primary`-маркер. Реализовано 17.12.2026.
+- [x] **PIN-4.2** Кнопка `Pin` в шапке `ChatPanel` с badge-счётчиком, `aria-label` «Закреплённые сообщения: N», `aria-expanded`, `aria-controls`; popover закрывается по Esc, клику вне, повторному клику и при закрытии чата (сброс `pinsOpen` в store). Проверено в Chrome.
+- [x] **PIN-4.3** Popover 300px `left-2 right-2 top-[60px] sm:left-3 sm:w-[300px]`, `max-h min(60vh,380px)`, `surface-3` + `hairline-strong`; автор/время/превью `line-clamp-3`/«Изображение · имя», «Перейти» и «Открепить», пустое состояние, loading, `role="alert"`. Проверено 984×609 и 720×560 (rect 413..713, низ 272.8); скриншот `.artifacts/pin4-compact.png`.
+- [x] **PIN-4.4** «Перейти» вызывает `chat.jumpToMessage`, при успехе закрывает popover и подсвечивает строку (2 с); при отсутствии сообщения popover остаётся открыт и показывает «Сообщение больше не в истории.» (`role="alert"`). Проверено после очистки истории и перезагрузки A: pin сохранился, alert появился (`.artifacts/pin4-missing.png`).
+- [x] **PIN-4.5** Строки в `ru.ts` (pin/unpin/pinned/empty/goTo/attachment/loading), только токены `DESIGN.md`; `DESIGN.md` §4.8 дополнен закреплёнными и переходом; новых анимаций нет.
+- [x] **PIN-5.1** Unit-тесты: `src/lib/chat/pins.test.ts` (10) и `src/lib/stores/chat-pins.test.ts` (4) + `chat-jump.test.ts` (5) покрывают закрепление/открепление, дедупликацию, лимит, снимок без текста/с вложением, порядок, изоляцию комнат, битый snapshot, fallback localStorage, выключенную историю и JUMP.
+- [x] **PIN-5.2** Runtime (Chrome A/B + Tauri release, комната `CCGD-KFQP-T6YM-R4PH-2CGG`, 17.12.2026): A (Tauri) закрепил сообщение — B (Chrome) видит 0 и popover не открывается; после перезапуска A в списке 2 пина из SQLite (живой + `seed-0` из истории); «Перейти» к `seed-0` (вне последних 200): загружено окно 101 сообщение, строка подсвечена, есть «К последним сообщениям»; возврат — последние 200 (seed-249 есть, seed-0 нет), счётчик 2; после `history_db_clear` пин остался, «Перейти» → alert «Сообщение больше не в истории.», popover открыт. Screen share B→A во время теста работает (`Экран ·`, видео 1920×1080), голос/2-8 не сломаны. Скриншоты `.artifacts/pin52-tauri-jump.png`, `pin52-tauri-pins.png`, `pin52-tauri-missing.png`. Release exe 9 085 952 байт, SHA256 `993552F3…DDC56356`.
+- [x] **PIN-6.1** `README.md` (bullet закреплённых), `CHANGELOG.md` (раздел Unreleased: pinned messages + history schema v2), `docs/build-notes.md` (PIN-5.2/PIN-6.1), `TODO-CHAT.md` обновлены; фактический статус PIN закрыт.
+
+### Gate PIN
+
+- [x] Каждый участник видит только свои закреплённые; по сети pin не уходит (B label 0, popover 0; `room.ts` без pin-action).
+- [x] Закреплённые переживают перезапуск/повторный вход и не зависят от смены ника (A после restart: 2 pin из SQLite; `chat-pins.test.ts`).
+- [x] Список открывается по иконке Pin; «Перейти» прокручивает к сообщению и подсвечивает его, включая сообщение вне загруженного окна (JUMP runtime: seed-0, 101 сообщение, highlight, «К последним сообщениям»).
+- [x] «Открепить» и лимит работают; пустое/отсутствующее сообщение обработано (runtime missing alert; unit-тесты лимита 100 и idempotency).
+- [x] UI не ломает чат-панель, сетку, чат, звук, screen share; `check`/tests/fmt зелёные; exe ≤9 МБ (9 085 952 байт; CI-лимит PowerShell `9MB` = 9 437 184 байт — проходит).
+
+---
+
+## 12. Feature — поиск по чату (SEARCH)
+
+**Идея:** поиск сообщений по тексту, имени автора и названию вложения в текущей комнате. По умолчанию — по всей локальной истории комнаты (SQLite), а не только по 200–1000 загруженным в DOM сообщениям.
+
+### Границы и решения
+
+- Область (решение 17.12.2026): **текст сообщения**, **имя автора** и **название вложения**; содержимое изображений (OCR/визуальный поиск) не индексируется. Поиск локальный, результаты не отправляются пирам. Имя автора берётся из записи сообщения (`name` в истории/`body`), а для текущей сессии — через `messageName`-логику; переименование задним числом старые записи не меняет.
+- Если `history.enabled=false` или история недоступна (браузерный localStorage без истории) — искать только по сообщениям текущей сессии в памяти (по тем же трём полям); показать подсказку «История выключена — поиск по текущей сессии».
+- История хранит `messages.body` как JSON (`{id, at, text, userId, name, attachment?}`) — отдельной колонки текста сейчас нет. Для поиска нужна денормализация `search_text` (объединённые нормализованные `text`, `name`, `attachment.name`) + миграция v2 и backfill существующих строк.
+- Поиск: Unicode case-insensitive подстрока. В Rust хранить `to_lowercase()` (и `NFC`-нормализацию) в `search_text`; запрос нормализовать так же и искать `instr(search_text, ?) > 0` — это работает для кириллицы, в отличие от SQLite `LIKE`/`lower()` (ASCII-only). Для MVP полнотекстовый FTS5 не обязателен; при >10k сообщений/50 МБ замерить и при необходимости перейти на FTS5 trigram/индекс.
+- Запрос: trim, **минимум 2 code points, максимум 200 code points** (решение 17.12.2026); дебаунс 200–250 мс; отмена/`token` для устаревших запросов; лимит 50 результатов на страницу, «Показать ещё» через offset.
+- Результат: `id`, `at`, `userId`, `name`, `text`, `attachment`; сниппет вокруг первого совпадения (±40–60 code points) с подсветкой найденной подстроки через сегменты (`<mark>`/токены), без `{@html}`. Если совпадение только в имени автора или названии вложения — подсвечивать это поле, а рядом показывать превью текста/вложения.
+- UI (решение 17.12.2026): иконка `Search` в шапке `ChatPanel` открывает строку поиска; при вводе лента сообщений заменяется списком результатов; клик по результату закрывает поиск и вызывает JUMP — прокрутка к сообщению и подсветка.
+- Клик по результату → закрыть поиск/строку поиска и вызвать JUMP: открыть чат (если закрыт), загрузить контекст при необходимости, прокрутить и подсветить сообщение.
+
+### Схема и backend
+
+- Миграция `user_version` 1 → 2 (общая с PIN-1.1): `ALTER TABLE messages ADD COLUMN search_text TEXT NOT NULL DEFAULT ''`; backfill: для каждой строки распарсить `body` JSON, собрать `text`, `name`, `attachment.name` через разделитель (`\n`), нормализовать `NFC` + `to_lowercase()`, записать в `search_text`; новые `history_db_append` заполняют колонку из `body` тем же способом. Разделитель не даёт запросу склеиваться из конца одного поля и начала другого.
+- `history_db_search(room, query, limit, offset) -> Vec<HistoryRow + attachment_path>`: `WHERE room_id=? AND instr(search_text, ?) > 0 ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`; `instr` не требует escaping `%`/`_`, но нормализация запроса обязательна. Возвращать `limit + 1`, чтобы понять `hasMore`, либо отдельный count (осторожно с двойным сканом).
+- `history_db_append` меняет внутреннюю логику: парсит `body` (serde_json уже есть), извлекает `text`/`name`/`attachment.name` и пишет `search_text`; ошибки парсинга не должны ломать append (пустой `search_text` + лог).
+- Browser fallback: фильтрация массива истории из localStorage по объединению `text`, `name`, `attachment.name` в lower-case; лимит результатов тот же.
+- Тесты миграции: старая БД v1 с сообщениями → после открытия `search_text` заполнен, поиск находит старые сообщения по тексту, имени автора и имени вложения; повторная миграция безопасна.
+
+### UI
+
+- Иконка `Search` в шапке `ChatPanel` (рядом с Pin); клик открывает строку поиска/режим поиска. Поле с placeholder «Поиск по сообщениям», кнопка очистки `X`, Esc закрывает поиск и возвращает ленту.
+- При непустом запросе лента сообщений заменяется списком результатов; показывать количество/«Ничего не найдено», спиннер при загрузке, ошибку при сбое БД; при пустом запросе — обычная лента.
+- Каждый результат: автор (имя/инициалы/цвет как в чате), время `HH:MM` или дата для старых, сниппет с подсветкой, кнопка/клик «Перейти»; если совпадение в имени автора — подсвечивается имя; если в названии вложения — подсвечивается название вложения (например, рядом с иконкой изображения) и показывается превью сообщения. Клик по результату закрывает поиск и переходит к сообщению.
+- Доступность: `role="search"`/`aria-label`, `aria-live` для количества/пустого состояния, фокус в поле при открытии, Tab/Enter/Esc; не перехватывать глобальный PTT и не менять `chat.open` без необходимости.
+- UI не должен ломать изменяемую ширину панели (280–640) и компактный режим 720×560; список результатов скроллится, как лента.
+
+### Задачи
+
+- [x] **SEARCH-0.1** Решено (17.12.2026): искать по всей локальной истории комнаты по тексту, имени автора и названию вложения; при `history.enabled=false` — только по сообщениям текущей сессии в памяти; минимум 2 / максимум 200 code points; UI — строка поиска в шапке чата, результаты заменяют ленту (см. раздел 14).
+- [x] **SEARCH-1.1** Миграция SQLite v2 (реализовано вместе с PIN-1.1): `migrate` v0/v1 → v2, колонка `search_text` + backfill из `body` (`text` + `name` + `attachment.name` через `\n`, NFC + lower-case, битый JSON → пустая строка), `CREATE ... IF NOT EXISTS`, `PRAGMA table_info` для частичных схем, `BEGIN IMMEDIATE` с повторной проверкой версии, v>2 → ошибка; тесты на v1→v2, идемпотентность, v2 no-op, v3 reject.
+- [x] **SEARCH-1.2** `history_db_append` и `history_db_migrate` (JSONL) заполняют `search_text` из `text` + `name` + `attachment.name` (объединение через `\n`, Unicode lower-case + NFC); формат `body` не изменён.
+- [ ] **SEARCH-1.3** Rust-команда `history_db_search(room, query, limit, offset)` с валидацией query/лимитов/offset и возвратом строк истории; зарегистрировать в `generate_handler!`.
+- [ ] **SEARCH-1.4** TS-обёртка `historyDbSearch` в `files.ts` + `searchHistory`/нормализация в `src/lib/chat/history.ts`; браузерный fallback по localStorage-истории.
+- [ ] **SEARCH-1.5** Rust unit-тесты: поиск кириллицы в разном регистре, английский, эмодзи, `%`/`_`, пустой/короткий запрос, спецсимволы; поиск по тексту, имени автора и названию вложения; отсутствие склейки соседних полей; порядок newest-first, limit/offset, изоляция комнат, миграция/backfill, повреждённый JSON в body.
+- [ ] **SEARCH-2.1** `ChatStore`: `searchOpen`, `searchQuery`, `searchResults`, `searchLoading`, `searchError`, `searchHasMore`, `searchTotal?`; методы `openSearch/closeSearch/setSearchQuery/runSearch/loadMoreSearchResults/clearSearch`; очистка при `reset()` и смене комнаты.
+- [ ] **SEARCH-2.2** Дебаунс 200–250 мс, монотонный `searchToken`/отмена устаревших запросов, один активный запрос; при `history.enabled=false` — фильтр по `chat.messages` текущей сессии по тексту, имени автора (через `messageName`-логику) и названию вложения с тем же лимитом.
+- [ ] **SEARCH-2.3** Сниппет и подсветка: функции `buildSnippet(text, query, radius)` и `splitHighlight(field, query)` в `src/lib/chat/search.ts` (code points, без разрыва surrogate pairs, регистронезависимо, NFC, без HTML) для текста, имени автора и названия вложения; unit-тесты.
+- [ ] **SEARCH-3.1** Кнопка `Search` в шапке `ChatPanel` открывает строку поиска; при вводе лента заменяется результатами; `aria-label`, фокус, Esc, закрытие при закрытии панели чата; не конфликтовать с Pin-popover (открытие одного закрывает другое).
+- [ ] **SEARCH-3.2** Список результатов в `ChatPanel` (или `SearchResults.svelte`): автор/время/сниппет, подсветка совпадения в тексте, имени автора или названии вложения, loading/empty/error, «Показать ещё» при `hasMore`, скролл и сохранение ширины панели.
+- [ ] **SEARCH-3.3** Клик по результату → закрыть поиск и `jumpToMessage(id)` (JUMP); для найденного вне окна — контекстная загрузка; при исчезнувшем сообщении — понятный toast.
+- [ ] **SEARCH-3.4** Строки `ru.ts` для поиска/результатов/ошибок; обновить `DESIGN.md` §4.8 (поисковая строка, результаты, подсветка).
+- [ ] **SEARCH-4.1** Unit-тесты store: дебаунс/устаревшие ответы, пустой/короткий запрос, лимит/пагинация, история выключена, сброс при leave, сниппеты/подсветка (текст, автор, вложение).
+- [ ] **SEARCH-4.2** Runtime Chrome A/B + Tauri: поиск по сообщению в окне и старше 200-сообщений (из SQLite), по имени автора и названию вложения, кириллица в разном регистре, эмодзи, пустой результат, клик → JUMP/подсветка, `history.enabled=false`, 720×560, панель 280/520.
+- [ ] **SEARCH-5.1** `README.md`, `CHANGELOG.md`, `docs/build-notes.md`, `TODO-CHAT.md` (фактический статус, производительность, размер exe).
+- [ ] **SEARCH-5.2** Замер производительности на большой истории (например, 10k сообщений / 50 МБ): время `instr`-поиска и debounce; если >~300 мс — задача на FTS5 trigram/оптимизацию отдельным этапом.
+
+### Gate SEARCH
+
+- [ ] Находит сообщения по тексту, имени автора и названию вложения с учётом регистра (рус/англ), в том числе вне загруженного окна, если история включена.
+- [ ] Клик по результату переходит к сообщению и подсвечивает его; поиск не отправляет данные пирам.
+- [ ] Пустой запрос/нет результатов/ошибка/история выключена обработаны понятными состояниями.
+- [ ] Дебаунс и защита от гонок работают; UI не ломает панель, PTT, звук и screen share.
+- [ ] `check`/tests/fmt зелёные; exe ≤9 МБ.
+
+---
+
+## 13. JUMP — общий переход к сообщению (для PIN и SEARCH)
+
+Один механизм, используемый списком закреплённых и результатами поиска; не дублировать в двух местах.
+
+- [x] **JUMP-1** `ChatStore.jumpToMessage(id): Promise<boolean>`: если `id` уже в `chat.messages` — подсвечивает без запроса; иначе берёт контекст 100+100 (`loadHistoryContext`) и показывает окно вокруг цели. Живые (не historical) сообщения сохраняются в конце; при повторном `reset()`/смене комнаты устаревший ответ игнорируется.
+- [x] **JUMP-2** Rust `history_db_context(room, message_id, before, after)` + `HistoryContext {records, hasOlder, hasNewer}`; якорь по `(room_id,id)`, tie-break `(at,id)` для строк с одинаковым `at`, срез в хронологическом порядке, `None` если сообщение не найдено; `before/after` clamp 0..500; команда зарегистрирована в `lib.rs`; браузерный fallback читает localStorage-историю.
+- [x] **JUMP-3** `historyHasNewer`, `historyLoadingNewer`, `loadNewer()` — возвращает последние 200 и сбрасывает `historyHasNewer`; в `ChatPanel` кнопка «К последним сообщениям» над лентой. При JUMP окно заменяется контекстом (исторические + живые), `historyHasMore`/`historyHasNewer` берутся из контекста; окно ограничено `HISTORY_WINDOW_MAX`.
+- [x] **JUMP-4** `ChatPanel`: `data-message-id`, эффект по `chat.highlightedId` после `tick()` находит узел, вызывает `scrollIntoView({block:"center", inline:"nearest", behavior: reduced ? "auto" : "smooth"})`; `highlightedId` снимается через 2 с, таймер очищается при reset/смене комнаты; подсветка ring + primary/10.
+- [x] **JUMP-5** Если сообщение отсутствует/история выключена/комната неизвестна: `jumpError = ru.chat.messageUnavailable` («Сообщение больше не в истории.»), возврат `false`; `clearJumpError()`, ошибка показывается в composer (`role=status`, warning) и очищается при вводе; цель, не прошедшая валидацию, не показывает ложный успех.
+- [x] **JUMP-6** После загрузки контекста вызывается `hydrateHistoryAttachments(historical)`; отсутствующий blob даёт существующий placeholder ошибки; `revokeHistoricalUrls()` освобождает URL заменяемых исторических сообщений.
+- [x] **JUMP-7** Тесты: `src/lib/stores/chat-jump.test.ts` (5) — подсветка в окне + снятие через 2 с, контекст старого сообщения и `loadNewer()`, сохранение живых сообщений и «Сообщение больше не в истории», поиск только по текущей сессии при `history.enabled=false`, игнорирование jump после `reset()`; Rust — `context_returns_occurrences_around_target_with_tie_break`, `context_handles_missing_and_zero_neighbours` (18 тестов в lib).
+- [ ] **JUMP-8** Gate: переход из PIN проверен в runtime (PIN-5.2, 17.12.2026; DOM без дублей, окно 101→200); переход из SEARCH — после SEARCH-3 (пока не реализован).
+
+> Примечание 17.12.2026: заодно исправлен `parseHistory` в `src/lib/chat/history.ts` — браузерный fallback сохраняет историю как JSON-массив, а читал только JSONL-строки; теперь понимает оба формата.
+
+---
+
+## 14. Принятые решения (17.12.2026)
+
+1. **Судьба закреплённых при очистке истории.** Закреплённые хранятся снимками и **не удаляются** при trim/retention/«Очистить эту комнату»/«Очистить всё». Если сообщение исчезло из истории — текст виден в списке, а «Перейти» показывает «Сообщение больше не в истории». (PIN-0.2, JUMP-5.)
+2. **Поиск при выключенной истории.** При `history.enabled=false` искать только по сообщениям текущей сессии в памяти и показывать подсказку; старую историю в SQLite не искать.
+3. **Что ищем.** Текст сообщения, **имя автора** и **название вложения**; содержимое изображений не индексируется.
+4. **UI поиска.** Иконка `Search` в шапке чата открывает строку поиска; при вводе лента заменяется списком результатов; клик по результату закрывает поиск и переходит к сообщению с подсветкой.
+5. **Закреплённые: порядок и лимит.** Новые закреплённые сверху, лимит 100 на комнату, в списке автор/время/2–3 строки текста и кнопки «Перейти»/«Открепить».
+6. **Минимальная длина запроса.** Минимум 2 code points, максимум 200 code points.
+7. **Кто такой «пользователь» для закреплённых.** Локальная установка/профиль + `roomId`; смена ника не меняет набор, отдельного облака/аккаунта нет.
+
+---
+
+## 15. Порядок реализации (предложение)
+
+1. PIN-0 (решения) → единая миграция SQLite v2 (PIN-1.1 + SEARCH-1.1) → JUMP-1…7.
+2. PIN-2 → PIN-4 → PIN-5 → PIN-6.
+3. SEARCH-1 → SEARCH-2 → SEARCH-3 (использует JUMP) → SEARCH-4 → SEARCH-5.
+4. Финальный прогон `check`/tests/fmt/release build и запись фактического размера exe в `docs/build-notes.md`.
+
+Зависимости: PIN → JUMP; SEARCH → JUMP, SEARCH-1.1 общая миграция с PIN-1.1; оба не требуют новых сетевых action и npm-зависимостей. Ориентир по тестам: добавить unit-тесты на storage/store/snippet/jump; runtime — Chrome A/B и Tauri release.

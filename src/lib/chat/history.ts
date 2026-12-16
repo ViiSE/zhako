@@ -5,6 +5,7 @@ import {
   blobWrite,
   historyDbAppend,
   historyDbClear,
+  historyDbContext,
   historyDbCount,
   historyDbMigrate,
   historyDbPage,
@@ -96,6 +97,21 @@ export function trimHistory(
 
 export function parseHistory(raw: string, retentionDays: number): HistoryRecord[] {
   const records: HistoryRecord[] = [];
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          const record = normalizeRecord(item);
+          if (record) records.push(record);
+        }
+        return trimHistory(records, retentionDays);
+      }
+    } catch {
+      // Fall through to the line-based format.
+    }
+  }
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
     try {
@@ -164,6 +180,40 @@ export async function loadOlderHistory(
   return parseHistory(raw, 0)
     .filter((record) => record.at < beforeAt)
     .slice(-limit);
+}
+
+export type HistoryContext = {
+  records: HistoryRecord[];
+  hasOlder: boolean;
+  hasNewer: boolean;
+};
+
+export async function loadHistoryContext(
+  roomId: string,
+  messageId: string,
+  before = 100,
+  after = 100,
+): Promise<HistoryContext | null> {
+  if (storageAvailable()) {
+    const page = await historyDbContext(roomId, messageId, before, after);
+    if (!page) return null;
+    return {
+      records: parseLines(page.records),
+      hasOlder: page.hasOlder,
+      hasNewer: page.hasNewer,
+    };
+  }
+  const raw = localStorage.getItem(storageKey(roomId)) ?? "";
+  const all = parseHistory(raw, 0);
+  const index = all.findIndex((record) => record.id === messageId);
+  if (index < 0) return null;
+  const start = Math.max(0, index - Math.max(0, before));
+  const end = Math.min(all.length, index + Math.max(0, after) + 1);
+  return {
+    records: all.slice(start, end),
+    hasOlder: start > 0,
+    hasNewer: end < all.length,
+  };
 }
 
 export async function loadHistory(roomId: string, retentionDays: number): Promise<HistoryRecord[]> {

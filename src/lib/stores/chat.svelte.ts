@@ -19,6 +19,7 @@ import {
   clearAllHistory as clearAllHistoryFiles,
   clearHistory as clearHistoryFile,
   getHistoryUsage,
+  loadHistoryContext,
   loadHistoryPage,
   loadOlderHistory,
   readHistoryAttachment,
@@ -27,11 +28,28 @@ import {
   type HistoryUsageInfo,
 } from "../chat/history";
 import { peerNameFor, selfNameFor } from "../rtc/name";
+import {
+  PinError,
+  loadPinnedMessages as loadStoredPins,
+  normalizePinnedMessage,
+  pinMessage as savePin,
+  sortPinnedMessages,
+  unpinMessage as removePin,
+  type PinnedMessage,
+} from "../chat/pins";
 import { ru } from "../i18n/ru";
 import { session } from "./session.svelte";
 import { settings } from "./settings.svelte";
 
+function pinErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  return new PinError("storage").message;
+}
+
 const HISTORY_WINDOW_MAX = 1000;
+const JUMP_CONTEXT_BEFORE = 100;
+const JUMP_CONTEXT_AFTER = 100;
+const JUMP_HIGHLIGHT_MS = 2000;
 
 type OutgoingAttachment = {
   meta: AttachmentMeta;
@@ -52,18 +70,32 @@ export class ChatStore {
   historyRoomId = $state<string | null>(null);
   historyCount = $state(0);
   historyHasMore = $state(false);
+  historyHasNewer = $state(false);
   historyLoadingOlder = $state(false);
+  historyLoadingNewer = $state(false);
   historyUsage = $state<HistoryUsageInfo | null>(null);
+  highlightedId = $state<string | null>(null);
+  jumpError = $state<string | null>(null);
+  pins = $state<PinnedMessage[]>([]);
+  pinsOpen = $state(false);
+  pinsLoading = $state(false);
+  pinError = $state<string | null>(null);
 
   private sentAt: number[] = [];
   private rateTimer: ReturnType<typeof setTimeout> | null = null;
   private historySelfId = "";
   private outgoingAttachments = new Map<string, Uint8Array>();
   private attachmentControllers = new Map<string, AbortController>();
+  private highlightTimer: ReturnType<typeof setTimeout> | null = null;
+  private jumpToken = 0;
 
   toggle(): void {
     this.open = !this.open;
-    if (this.open) this.markRead();
+    if (this.open) {
+      this.markRead();
+    } else {
+      this.pinsOpen = false;
+    }
   }
 
   openPanel(): void {
@@ -73,10 +105,194 @@ export class ChatStore {
 
   closePanel(): void {
     this.open = false;
+    this.pinsOpen = false;
   }
 
   markRead(): void {
     this.unread = 0;
+  }
+
+  isPinned(messageId: string): boolean {
+    return this.pins.some((pin) => pin.messageId === messageId);
+  }
+
+  async loadPins(): Promise<void> {
+    const roomId = this.historyRoomId;
+    if (!roomId) {
+      this.pins = [];
+      this.pinsLoading = false;
+      return;
+    }
+    this.pinsLoading = true;
+    this.pinError = null;
+    try {
+      const loaded = await loadStoredPins(roomId);
+      if (this.historyRoomId !== roomId) return;
+      this.pins = loaded;
+    } catch (error) {
+      if (this.historyRoomId === roomId) {
+        this.pins = [];
+        this.pinError = pinErrorMessage(error);
+      }
+    } finally {
+      if (this.historyRoomId === roomId) this.pinsLoading = false;
+    }
+  }
+
+  async pinMessage(message: ChatMessage): Promise<boolean> {
+    const roomId = this.historyRoomId;
+    if (!roomId) return false;
+    if (this.isPinned(message.id)) return true;
+
+    const snapshot = this.pinSnapshot(message);
+    if (!snapshot) {
+      this.pinError = new PinError("invalid").message;
+      return false;
+    }
+    this.pinError = null;
+    try {
+      const saved = await savePin(roomId, snapshot);
+      if (this.historyRoomId !== roomId) return false;
+      this.pins = sortPinnedMessages([
+        ...this.pins.filter((pin) => pin.messageId !== saved.messageId),
+        saved,
+      ]);
+      return true;
+    } catch (error) {
+      if (this.historyRoomId === roomId) this.pinError = pinErrorMessage(error);
+      return false;
+    }
+  }
+
+  async unpinMessage(messageId: string): Promise<boolean> {
+    const roomId = this.historyRoomId;
+    if (!roomId) return false;
+    this.pinError = null;
+    try {
+      const removed = await removePin(roomId, messageId);
+      if (this.historyRoomId !== roomId) return false;
+      const wasPinned = this.isPinned(messageId);
+      this.pins = this.pins.filter((pin) => pin.messageId !== messageId);
+      return removed > 0 || wasPinned;
+    } catch (error) {
+      if (this.historyRoomId === roomId) this.pinError = pinErrorMessage(error);
+      return false;
+    }
+  }
+
+  async togglePin(message: ChatMessage): Promise<boolean> {
+    return this.isPinned(message.id) ? this.unpinMessage(message.id) : this.pinMessage(message);
+  }
+
+  clearPinError(): void {
+    this.pinError = null;
+  }
+
+  clearJumpError(): void {
+    this.jumpError = null;
+  }
+
+  private setHighlight(id: string): void {
+    this.highlightedId = id;
+    if (this.highlightTimer) clearTimeout(this.highlightTimer);
+    this.highlightTimer = setTimeout(() => {
+      this.highlightTimer = null;
+      if (this.highlightedId === id) this.highlightedId = null;
+    }, JUMP_HIGHLIGHT_MS);
+  }
+
+  private clearHighlight(): void {
+    if (this.highlightTimer) {
+      clearTimeout(this.highlightTimer);
+      this.highlightTimer = null;
+    }
+    this.highlightedId = null;
+  }
+
+  private revokeHistoricalUrls(): void {
+    for (const message of this.messages) {
+      if (message.historical && message.attachmentUrl) {
+        URL.revokeObjectURL(message.attachmentUrl);
+      }
+    }
+  }
+
+  /**
+   * Scrolls to a message that is already loaded, or swaps the history window
+   * for a slice from SQLite around the target message.
+   */
+  async jumpToMessage(messageId: string): Promise<boolean> {
+    const id = messageId.trim();
+    this.jumpError = null;
+    if (!id) return false;
+    if (this.messages.some((message) => message.id === id)) {
+      this.setHighlight(id);
+      return true;
+    }
+    const roomId = this.historyRoomId;
+    if (!roomId || !settings.values.history.enabled) {
+      this.jumpError = ru.chat.messageUnavailable;
+      return false;
+    }
+
+    const token = ++this.jumpToken;
+    try {
+      const context = await loadHistoryContext(roomId, id, JUMP_CONTEXT_BEFORE, JUMP_CONTEXT_AFTER);
+      if (token !== this.jumpToken || this.historyRoomId !== roomId) return false;
+      if (!context || context.records.length === 0) {
+        this.jumpError = ru.chat.messageUnavailable;
+        return false;
+      }
+
+      const live = this.messages.filter((message) => !message.historical);
+      const known = new Set(live.map((message) => message.id));
+      const historical = this.toHistorical(context.records, this.historySelfId, known);
+      if (!historical.some((message) => message.id === id)) {
+        this.jumpError = ru.chat.messageUnavailable;
+        return false;
+      }
+      this.revokeHistoricalUrls();
+      this.messages = [...historical, ...live];
+      this.historyHasMore = context.hasOlder;
+      this.historyHasNewer = context.hasNewer;
+      void this.hydrateHistoryAttachments(historical);
+      this.setHighlight(id);
+      return true;
+    } catch {
+      if (token === this.jumpToken && this.historyRoomId === roomId) {
+        this.jumpError = ru.chat.messageUnavailable;
+      }
+      return false;
+    }
+  }
+
+  /** Returns from a jumped-to context window to the latest history page. */
+  async loadNewer(): Promise<void> {
+    const roomId = this.historyRoomId;
+    if (!roomId || this.historyLoadingNewer) return;
+    this.historyLoadingNewer = true;
+    try {
+      const page = await loadHistoryPage(
+        roomId,
+        settings.values.history.retentionDays,
+        settings.values.history.maxBytes,
+      );
+      if (this.historyRoomId !== roomId) return;
+      const live = this.messages.filter((message) => !message.historical);
+      const known = new Set(live.map((message) => message.id));
+      const historical = this.toHistorical(page.records, this.historySelfId, known);
+      this.revokeHistoricalUrls();
+      const merged = [...historical, ...live];
+      this.messages = merged.slice(-HISTORY_WINDOW_MAX);
+      this.historyCount = page.total;
+      this.historyHasMore = page.hasMore;
+      this.historyHasNewer = false;
+      void this.hydrateHistoryAttachments(historical);
+    } catch {
+      // Keep the current window when reopening the latest page fails.
+    } finally {
+      if (this.historyRoomId === roomId) this.historyLoadingNewer = false;
+    }
   }
 
   canSend(text: string, hasAttachment = false): boolean {
@@ -175,12 +391,22 @@ export class ChatStore {
   }
 
   async setHistoryContext(roomId: string, selfId: string): Promise<void> {
+    this.jumpToken += 1;
+    this.clearHighlight();
+    this.jumpError = null;
     this.historyRoomId = roomId;
     this.historyCount = 0;
     this.historyHasMore = false;
+    this.historyHasNewer = false;
     this.historyLoadingOlder = false;
+    this.historyLoadingNewer = false;
     this.historyUsage = null;
     this.historySelfId = selfId;
+    this.pins = [];
+    this.pinsOpen = false;
+    this.pinsLoading = false;
+    this.pinError = null;
+    void this.loadPins();
     if (!settings.values.history.enabled) return;
 
     try {
@@ -236,6 +462,26 @@ export class ChatStore {
     }
   }
 
+  private messageAuthorName(message: ChatMessage): string {
+    if (message.name) return message.name;
+    if (message.self) return selfNameFor(settings.values.displayName).name;
+    const peer = session.peers.find((item) => item.userId === message.userId);
+    return peer?.name ?? peerNameFor(message.userId, "").name;
+  }
+
+  private pinSnapshot(message: ChatMessage): PinnedMessage | null {
+    return normalizePinnedMessage({
+      messageId: message.id,
+      at: message.at,
+      pinnedAt: Date.now(),
+      userId: message.userId,
+      authorName: this.messageAuthorName(message),
+      text: message.text,
+      attachmentName: message.attachment?.name?.trim() || null,
+      attachmentMime: message.attachment?.mime?.trim() || null,
+    });
+  }
+
   private toHistorical(
     records: HistoryRecord[],
     selfId: string,
@@ -256,17 +502,25 @@ export class ChatStore {
     const roomId = this.historyRoomId;
     if (!roomId) return;
     await clearHistoryFile(roomId);
+    this.jumpToken += 1;
+    this.clearHighlight();
+    this.jumpError = null;
     this.dropHistoricalMessages();
     this.historyCount = 0;
     this.historyHasMore = false;
+    this.historyHasNewer = false;
     await this.refreshHistoryUsage();
   }
 
   async clearAllHistory(): Promise<void> {
     await clearAllHistoryFiles();
+    this.jumpToken += 1;
+    this.clearHighlight();
+    this.jumpError = null;
     this.dropHistoricalMessages();
     this.historyCount = 0;
     this.historyHasMore = false;
+    this.historyHasNewer = false;
     await this.refreshHistoryUsage("all");
   }
 
@@ -411,6 +665,9 @@ export class ChatStore {
   }
 
   reset(): void {
+    this.jumpToken += 1;
+    this.clearHighlight();
+    this.jumpError = null;
     for (const controller of this.attachmentControllers.values()) controller.abort();
     this.attachmentControllers.clear();
     this.outgoingAttachments.clear();
@@ -425,9 +682,15 @@ export class ChatStore {
     this.historyRoomId = null;
     this.historyCount = 0;
     this.historyHasMore = false;
+    this.historyHasNewer = false;
     this.historyLoadingOlder = false;
+    this.historyLoadingNewer = false;
     this.historyUsage = null;
     this.historySelfId = "";
+    this.pins = [];
+    this.pinsOpen = false;
+    this.pinsLoading = false;
+    this.pinError = null;
     this.sentAt = [];
     if (this.rateTimer) {
       clearTimeout(this.rateTimer);
