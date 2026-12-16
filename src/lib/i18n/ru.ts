@@ -28,7 +28,7 @@ export const ru = {
   },
   name: {
     label: "Ваше имя",
-    placeholder: "Например, Аня",
+    placeholder: (name: string) => `Например, ${name}`,
     hint: "До 32 символов. Имя видят только участники комнаты.",
   },
   room: {

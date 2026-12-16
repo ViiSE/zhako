@@ -3,6 +3,7 @@
   import { MAX_NAME_LENGTH, normalizeDisplayName } from "../rtc/name";
   import { settings } from "../stores/settings.svelte";
   import { ru } from "../i18n/ru";
+  import { placeholderName } from "../i18n/names";
 
   let { id = "display-name", disabled = false }: { id?: string; disabled?: boolean } = $props();
 
@@ -62,7 +63,7 @@
     onblur={commit}
     {disabled}
     maxlength={MAX_NAME_LENGTH}
-    placeholder={ru.name.placeholder}
+    placeholder={ru.name.placeholder(placeholderName)}
     autocomplete="nickname"
     spellcheck="false"
     aria-describedby="{id}-hint"
