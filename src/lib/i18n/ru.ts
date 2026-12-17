@@ -7,7 +7,7 @@ export const ru = {
   app: {
     name: "zhako",
     tagline: "P2P · соединение напрямую",
-    version: "zhako 0.5.3",
+    version: "zhako 0.5.4",
   },
   join: {
     title: "Войти в комнату",
@@ -186,7 +186,7 @@ export const ru = {
     title: "Мои звуки",
     volume: "Громкость soundboard",
     stop: "Остановить звук",
-    rateLimited: "Подождите пару секунд перед следующим звуком.",
+    playFailed: "Не удалось воспроизвести звук.",
     subtitle: "Слышат все участники",
     open: "Открыть звуковую панель",
     close: "Закрыть звуковую панель",

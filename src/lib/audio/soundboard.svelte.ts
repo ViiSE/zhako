@@ -1,5 +1,3 @@
-export const SOUNDBOARD_RATE_MS = 2000;
-
 class SoundboardEngine {
   stream = $state<MediaStream | null>(null);
   notice = $state("");
@@ -10,7 +8,6 @@ class SoundboardEngine {
   private localGain: GainNode | null = null;
   private streamGain: GainNode | null = null;
   private source: AudioBufferSourceNode | null = null;
-  private lastPlayAt = 0;
 
   ensureStream(): MediaStream {
     if (this.stream) return this.stream;
@@ -38,9 +35,6 @@ class SoundboardEngine {
   }
 
   async play(buffer: AudioBuffer): Promise<boolean> {
-    const now = performance.now();
-    if (now - this.lastPlayAt < SOUNDBOARD_RATE_MS) return false;
-
     this.ensureStream();
     const context = this.context;
     if (!context) return false;
@@ -60,7 +54,6 @@ class SoundboardEngine {
       };
       this.source = source;
       this.playing = true;
-      this.lastPlayAt = now;
       source.start();
       return true;
     } catch {
@@ -92,7 +85,6 @@ class SoundboardEngine {
 
   reset(): void {
     this.stop();
-    this.lastPlayAt = 0;
   }
 }
 

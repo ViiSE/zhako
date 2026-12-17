@@ -2,6 +2,13 @@
 
 All notable changes to zhako are documented here.
 
+## [0.5.4] - 2026-12-18
+
+### Changed
+
+- Soundboard: removed the 2-second delay between plays; pressing Play immediately stops the previous sound and starts the next one.
+- Soundboard playback failures now show "Не удалось воспроизвести звук." instead of the old rate-limit message.
+
 ## [0.5.3] - 2026-12-17
 
 ### Added

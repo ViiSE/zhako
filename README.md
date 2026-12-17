@@ -81,8 +81,8 @@ npm run tauri dev
 Релиз создаётся по тегу `v*`:
 
 ```powershell
-git tag v0.5.3
-git push origin v0.5.3
+git tag v0.5.4
+git push origin v0.5.4
 ```
 
 CI и release-workflow собирают portable exe, считают SHA256 и прикрепляют файл

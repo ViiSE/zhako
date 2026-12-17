@@ -1,6 +1,6 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-17. Этап: **0.5.3; SQLite-история, комнаты, soundboard, аватарки, вложения, IMG-полировка, звук при шаринге экрана, диагностика экрана, изменяемые панели чата/soundboard/музыки, фоновая музыка с CC0-атмосферой, UI-полировка, новый логотип zhako, закреплённые сообщения (PIN/JUMP) и поиск по чату (SEARCH)**.
+Обновлено: 2026-12-18. Этап: **0.5.4; SQLite-история, комнаты, soundboard без задержки между звуками, аватарки, вложения, IMG-полировка, звук при шаринге экрана, диагностика экрана, изменяемые панели чата/soundboard/музыки, фоновая музыка с CC0-атмосферой, UI-полировка, новый логотип zhako, закреплённые сообщения (PIN/JUMP), поиск по чату (SEARCH) и пасхалка с динамическим placeholder имени**.
 
 ## Окружение
 
@@ -549,6 +549,12 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - Release-сборка 0.5.2 с SEARCH (до бампа версии): Vite 4955 modules, JS **533.48 kB** (gzip 170.75), CSS **41.66 kB** (gzip 10.55); exe `F:\zhako\src-tauri\target\release\zhako.exe`, **9 095 680 байт**, 17.12.2026 02:38:02, SHA256 `C551277671FE9AAB577A2BD88520C6D2DC2EAA2C4BE026E5E137A49082BB8529`; PowerShell-бюджет `9MB` (9 437 184 байта) проходит.
 - **Release 0.5.3 (17.12.2026):** `npm run check` 0/0, `npm test` — **222 теста / 35 файлов**, `npm run fmt:check` и `cargo fmt --check` clean; `npm run tauri build -- --no-bundle` успешен (Rust release 2m 08s, Vite 4955 modules, JS 533.48 kB / gzip 170.75, CSS 41.66 kB / gzip 10.55). Exe `F:\zhako\src-tauri\target\release\zhako.exe`, **9 095 680 байт**, 17.12.2026 02:46:19, SHA256 `374F72A6A6A9F7B31C3AF893BF3BA4D185962F5246AA7CCAAED6E8EEB0D64B28`, FileVersion/ProductVersion 0.5.3; бюджет `9MB` проходит.
 - Не выполнено: SEARCH-5.2 — отдельный замер `instr`-поиска на 10k сообщений / 50 МБ; `history.enabled=false` в runtime не проверялся (только unit-тест и подсказка в UI). SQLite-миграция v2 и `search_text` описаны в разделах PIN-1.1/PIN-3 выше.
+
+## 0.5.4 (18.12.2026)
+
+- Soundboard: удалена задержка 2 с между воспроизведениями (`SOUNDBOARD_RATE_MS`, `lastPlayAt` и проверка в `SoundboardEngine.play`), новый звук запускается сразу и останавливает предыдущий; в `SoundboardPanel` убран блок `rateLimited`, ошибка запуска — `ru.soundboard.playFailed` («Не удалось воспроизвести звук.»). `ru.soundboard.rateLimited` удалён.
+- Версия 0.5.4 поднята в `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` (пакет zhako), `src-tauri/tauri.conf.json`, `src/lib/i18n/ru.ts`; README (тег `v0.5.4`), CHANGELOG (`[0.5.4] - 2026-12-18`), `TODO-A-PLAN.md` обновлены. `docs/build-notes.md` — этот раздел.
+- Проверки и release-сборка 0.5.4: `npm run check` 0/0, `npm test` — **225 тестов / 36 файлов**, Prettier/cargo fmt clean; `npm run tauri build -- --no-bundle` успешен (Vite 4957 modules, JS **534.01 kB** / gzip 171.20, CSS **41.66 kB** / gzip 10.55; Rust release 2m 24s); exe `F:\zhako\src-tauri\target\release\zhako.exe`, **9 095 680 байт**, 18.12.2026 02:55:58, SHA256 `2661BFDEAF98F2B21880DB344FC0AC31A73429C513C18C2DAC24AD718203166D`, FileVersion/ProductVersion 0.5.4; бюджет `9MB` проходит. Пасхалка (0.5.3): placeholder имени выбирается случайно из `src/lib/i18n/names/ru.ts` (53 имени) один раз за запуск.
 
 ## Известные проблемы и ограничения M3–M5
 

@@ -108,11 +108,7 @@
       if (!buffer) throw new Error("decode-failed");
       const started = await soundboard.play(buffer);
       if (!started) {
-        error = ru.soundboard.rateLimited;
-        return;
-      }
-      if (!started) {
-        error = ru.soundboard.storage;
+        error = ru.soundboard.playFailed;
         return;
       }
       const room = activeRoom.current;
