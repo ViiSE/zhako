@@ -43,6 +43,7 @@ type PlayOptions = {
 
 class SoundEngine {
   private context: AudioContext | null = null;
+  private sinkId = "";
   private lastPlayed = new Map<SoundCue, number>();
   private custom = new Map<SoundCue, AudioBuffer>();
   private unlockBound = false;
@@ -156,9 +157,20 @@ class SoundEngine {
     }
   }
 
+  async setSinkId(deviceId: string): Promise<void> {
+    this.sinkId = deviceId;
+    if (!this.context) return;
+    const sinkable = this.context as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+    if (sinkable.setSinkId) await sinkable.setSinkId(deviceId);
+  }
+
   private ensureContext(): AudioContext {
     if (this.context) return this.context;
     this.context = new AudioContext();
+    if (this.sinkId) {
+      const sinkable = this.context as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+      if (sinkable.setSinkId) void sinkable.setSinkId(this.sinkId).catch(() => {});
+    }
     return this.context;
   }
 

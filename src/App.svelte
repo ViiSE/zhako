@@ -24,8 +24,6 @@
   import { selfPeer, session } from "./lib/stores/session.svelte";
   import { activeRoom } from "./lib/rtc/connection";
   import { remoteAudio } from "./lib/rtc/remote-audio";
-  import { remoteMusic } from "./lib/rtc/remote-music";
-  import { musicEngine } from "./lib/audio/music.svelte";
   import {
     ZhakoRoom,
     roomErrorMessage,
@@ -333,12 +331,7 @@
       screen.setVolume(settings.values.screen.volume);
       musicStore.setVolume(settings.values.music.volume);
       if (settings.values.outputId) {
-        const outputId = settings.values.outputId;
-        void Promise.allSettled([
-          remoteAudio.setSinkId(outputId),
-          remoteMusic.setSinkId(outputId),
-          musicEngine.setLocalSinkId(outputId),
-        ]);
+        void audio.applyOutput(settings.values.outputId).catch(() => {});
       }
       await migrateHistory().catch(() => {
         // A failed migration must not block the app; JSONL stays as a backup.

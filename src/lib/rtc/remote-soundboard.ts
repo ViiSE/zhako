@@ -1,7 +1,12 @@
+type SinkCapableAudio = HTMLAudioElement & {
+  setSinkId?: (sinkId: string) => Promise<void>;
+};
+
 /** Plays the continuous soundboard track of every peer. */
 class RemoteSoundboardManager {
   private entries = new Map<string, HTMLAudioElement>();
   private volume = 0.7;
+  private sinkId = "";
 
   setVolume(percent: number): void {
     this.volume = Math.min(1, Math.max(0, percent / 100));
@@ -19,7 +24,27 @@ class RemoteSoundboardManager {
 
     if (audio.srcObject !== stream) audio.srcObject = stream;
     audio.volume = this.volume;
-    void audio.play().catch(() => {});
+    if (this.sinkId) {
+      void this.applySink(audio).catch(() => {});
+    } else {
+      void audio.play().catch(() => {});
+    }
+  }
+
+  supportsSinkId(): boolean {
+    return typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
+  }
+
+  async setSinkId(deviceId: string): Promise<void> {
+    this.sinkId = deviceId;
+    if (!this.supportsSinkId()) return;
+    await Promise.all([...this.entries.values()].map((audio) => this.applySink(audio)));
+  }
+
+  private async applySink(audio: HTMLAudioElement): Promise<void> {
+    const sink = audio as SinkCapableAudio;
+    if (sink.setSinkId) await sink.setSinkId(this.sinkId);
+    await audio.play().catch(() => {});
   }
 
   detach(userId: string): void {

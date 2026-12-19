@@ -1,6 +1,6 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-18. Этап: **0.5.4; SQLite-история, комнаты, soundboard без задержки между звуками, аватарки, вложения, IMG-полировка, звук при шаринге экрана, диагностика экрана, изменяемые панели чата/soundboard/музыки, фоновая музыка с CC0-атмосферой, UI-полировка, новый логотип zhako, закреплённые сообщения (PIN/JUMP), поиск по чату (SEARCH) и пасхалка с динамическим placeholder имени**.
+Обновлено: 2026-12-20. Этап: **0.5.4; SQLite-история, комнаты, soundboard без задержки между звуками, аватарки, вложения, IMG-полировка, звук при шаринге экрана, диагностика экрана, изменяемые панели чата/soundboard/музыки, фоновая музыка с CC0-атмосферой, UI-полировка, новый логотип zhako, закреплённые сообщения (PIN/JUMP), поиск по чату (SEARCH) и пасхалка с динамическим placeholder имени**.
 
 ## Окружение
 
@@ -550,11 +550,28 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 - **Release 0.5.3 (17.12.2026):** `npm run check` 0/0, `npm test` — **222 теста / 35 файлов**, `npm run fmt:check` и `cargo fmt --check` clean; `npm run tauri build -- --no-bundle` успешен (Rust release 2m 08s, Vite 4955 modules, JS 533.48 kB / gzip 170.75, CSS 41.66 kB / gzip 10.55). Exe `F:\zhako\src-tauri\target\release\zhako.exe`, **9 095 680 байт**, 17.12.2026 02:46:19, SHA256 `374F72A6A6A9F7B31C3AF893BF3BA4D185962F5246AA7CCAAED6E8EEB0D64B28`, FileVersion/ProductVersion 0.5.3; бюджет `9MB` проходит.
 - Не выполнено: SEARCH-5.2 — отдельный замер `instr`-поиска на 10k сообщений / 50 МБ; `history.enabled=false` в runtime не проверялся (только unit-тест и подсказка в UI). SQLite-миграция v2 и `search_text` описаны в разделах PIN-1.1/PIN-3 выше.
 
-## 0.5.4 (18.12.2026)
+## 0.5.4 (18.12.2026; финальная сборка после CSP-фикса — 20.12.2026)
 
 - Soundboard: удалена задержка 2 с между воспроизведениями (`SOUNDBOARD_RATE_MS`, `lastPlayAt` и проверка в `SoundboardEngine.play`), новый звук запускается сразу и останавливает предыдущий; в `SoundboardPanel` убран блок `rateLimited`, ошибка запуска — `ru.soundboard.playFailed` («Не удалось воспроизвести звук.»). `ru.soundboard.rateLimited` удалён.
 - Версия 0.5.4 поднята в `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` (пакет zhako), `src-tauri/tauri.conf.json`, `src/lib/i18n/ru.ts`; README (тег `v0.5.4`), CHANGELOG (`[0.5.4] - 2026-12-18`), `TODO-A-PLAN.md` обновлены. `docs/build-notes.md` — этот раздел.
-- Проверки и release-сборка 0.5.4: `npm run check` 0/0, `npm test` — **225 тестов / 36 файлов**, Prettier/cargo fmt clean; `npm run tauri build -- --no-bundle` успешен (Vite 4957 modules, JS **534.01 kB** / gzip 171.20, CSS **41.66 kB** / gzip 10.55; Rust release 2m 24s); exe `F:\zhako\src-tauri\target\release\zhako.exe`, **9 095 680 байт**, 18.12.2026 02:55:58, SHA256 `2661BFDEAF98F2B21880DB344FC0AC31A73429C513C18C2DAC24AD718203166D`, FileVersion/ProductVersion 0.5.4; бюджет `9MB` проходит. Пасхалка (0.5.3): placeholder имени выбирается случайно из `src/lib/i18n/names/ru.ts` (53 имени) один раз за запуск.
+- Проверки и release-сборка 0.5.4: `npm run check` 0/0, `npm test` — **225 тестов / 36 файлов**, Prettier/cargo fmt clean; `npm run tauri build -- --no-bundle` успешен (Vite 4957 modules, JS **534.01 kB** / gzip 171.20, CSS **41.66 kB** / gzip 10.55; Rust release 2m 07s); exe `F:\zhako\src-tauri\target\release\zhako.exe`, **9 095 680 байт**, 20.12.2026 02:00:40, SHA256 `2BFE204F4A57A05F94887C1877FA376C7AB4EC61617DF77E734903EA8E71F7DD`, FileVersion/ProductVersion 0.5.4; бюджет `9MB` проходит. Пасхалка (0.5.3): placeholder имени выбирается случайно из `src/lib/i18n/names/ru.ts` (53 имени) один раз за запуск.
+
+### Исправление импорта фоновой музыки в release (20.12.2026)
+
+- Симптом: при добавлении своего трека в фоновую музыку в release-сборке — «Не удалось сохранить трек на диск.». В `zhako-data/music` файл не появлялся, `music.tracks` оставался пустым.
+- Причина: CSP `connect-src 'self' https: wss:` не разрешал IPC custom protocol (`http://ipc.localhost`). Tauri переходил на postMessage fallback; в консоли — `IPC custom protocol failed, Tauri will now use the postMessage interface instead`. Через fallback `invoke("music_write", Uint8Array, { headers: { "x-file-name": ... } })` не доставлял raw body, Rust возвращал `expected raw music payload`, а `MusicPanel` показывал это как `ru.music.errors.storage`. В dev через Vite raw body + header работали.
+- Исправление: в `src-tauri/tauri.conf.json` в `connect-src` для `csp` и `devCsp` добавлено `ipc: http://ipc.localhost`. Проверено на release-сборке с временным identifier `dev.zhako.test` (CDP 9904): warning про IPC исчез, прямой `music_write` с `Uint8Array` + `x-file-name` вернул путь `target\release\zhako-data\music\probe-debug.bin`. После проверки identifier возвращён `dev.zhako.desktop`, release 0.5.4 пересобран.
+- Для продакшена: в `CHANGELOG.md` добавлен раздел Fixed; если v0.5.4 уже опубликован на GitHub, для доставки фикса нужен новый патч-релиз (0.5.5).
+
+### Маршрутизация звука на два устройства вывода — Windows 10 (20.12.2026)
+
+- **Зачем:** на Windows 10 `getDisplayMedia({ audio })` не поддерживает `restrictOwnAudio` (`track.getSettings().restrictOwnAudio === false`, `deviceId: "loopback"`) и loopback захватывает весь системный вывод, включая звук самого zhako. Workaround: звук zhako направить на отдельное (не default) устройство вывода, а звук игры/музыки оставить на устройстве по умолчанию — его и захватывает loopback.
+- **Что изменено:**
+  - `src/lib/rtc/remote-screen-audio.ts`, `src/lib/rtc/remote-soundboard.ts` — `sinkId`, `supportsSinkId()`, `setSinkId()`, `applySink()` для `<audio>` удалённых участников (ранее шли на default).
+  - `src/lib/audio/sounds.ts` — `setSinkId()` для `AudioContext` уведомлений/превью (сохраняется и применяется при создании контекста); `src/lib/audio/soundboard.svelte.ts` — `setSinkId()` для локального `AudioContext` soundboard.
+  - `src/lib/stores/audio.svelte.ts` — `applyOutput()` стал публичным и применяет sink ко всем менеджерам (`remoteAudio`, `remoteMusic`, `musicEngine`, `remoteSoundboard`, `remoteScreenAudio`, `sounds`) и к `AudioContext` монитора/метра; `App.svelte` при восстановлении настроек вызывает `audio.applyOutput(outputId)`.
+  - `ScreenShareDialog.svelte` + `ru.screen.shareAudioTwoOutputs` — подсказка про Windows 10 и два устройства вывода (warning при системном default, info при выбранном устройстве).
+- **Проверки:** `npm run check` — 0/0; `npm test` — **225 тестов / 36 файлов**; Prettier и `cargo fmt --check` clean. Release-сборка: Vite 4957 modules, JS **536.12 kB** (gzip 171.23), CSS **41.66 kB** (gzip 10.55); Rust release 1m 59s. Exe `F:\zhako\src-tauri\target\release\zhako.exe`, **9 096 192 байта**, 20.12.2026 02:16:31, SHA256 `F6486618DA91E53B8C0EF751773A5194F8D29176F88BBFDD712E78824952A20E`, FileVersion 0.5.4. Runtime-проверка на двух устройствах вывода не выполнялась (нужны два физических выхода на Win10).
 
 ## Известные проблемы и ограничения M3–M5
 

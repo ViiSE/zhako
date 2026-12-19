@@ -11,11 +11,24 @@ import {
 import { SpeakingDetector, dbfsToLevel, rmsToDbfs } from "../rtc/levels";
 import { remoteAudio } from "../rtc/remote-audio";
 import { remoteMusic } from "../rtc/remote-music";
+import { remoteSoundboard } from "../rtc/remote-soundboard";
+import { remoteScreenAudio } from "../rtc/remote-screen-audio";
 import { musicEngine } from "../audio/music.svelte";
+import { sounds } from "../audio/sounds";
 import { fallbackNoiseMode, normalizeNoiseMode, type NoiseMode } from "../rtc/noise";
 import { createDenoisedStream, type DenoisePipeline } from "../rtc/denoise";
 
 export type AudioState = "idle" | "starting" | "ready" | "error";
+
+type SinkableAudioContext = AudioContext & {
+  setSinkId?: (sinkId: string) => Promise<void>;
+};
+
+function applyContextSink(context: AudioContext | null, deviceId: string): void {
+  const sinkable = context as SinkableAudioContext | null;
+  if (!sinkable?.setSinkId) return;
+  void sinkable.setSinkId(deviceId).catch(() => {});
+}
 
 type PreparedStream = {
   /** Raw microphone stream; must be stopped when the outgoing stream changes. */
@@ -79,6 +92,7 @@ class AudioStore {
       this.denoise = prepared.denoise;
       this.stream = prepared.outgoing;
       this.context = new AudioContext({ sampleRate: 48000 });
+      applyContextSink(this.context, this.selectedOutputId);
       await this.context.resume();
 
       this.source = this.context.createMediaStreamSource(prepared.outgoing);
@@ -324,7 +338,10 @@ class AudioStore {
   }
 
   private rebindAnalyser(stream: MediaStream): void {
-    if (!this.context) this.context = new AudioContext({ sampleRate: 48000 });
+    if (!this.context) {
+      this.context = new AudioContext({ sampleRate: 48000 });
+      applyContextSink(this.context, this.selectedOutputId);
+    }
     this.source?.disconnect();
     this.analyser?.disconnect();
     this.source = this.context.createMediaStreamSource(stream);
@@ -351,11 +368,15 @@ class AudioStore {
     }
   }
 
-  private async applyOutput(deviceId: string): Promise<void> {
+  async applyOutput(deviceId: string): Promise<void> {
+    applyContextSink(this.context, deviceId);
     await remoteAudio.setSinkId(deviceId);
     await Promise.allSettled([
       remoteMusic.setSinkId(deviceId),
       musicEngine.setLocalSinkId(deviceId),
+      remoteSoundboard.setSinkId(deviceId),
+      remoteScreenAudio.setSinkId(deviceId),
+      sounds.setSinkId(deviceId),
     ]);
   }
 

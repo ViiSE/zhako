@@ -9,6 +9,11 @@ All notable changes to zhako are documented here.
 - Soundboard: removed the 2-second delay between plays; pressing Play immediately stops the previous sound and starts the next one.
 - Soundboard playback failures now show "Не удалось воспроизвести звук." instead of the old rate-limit message.
 
+### Fixed
+
+- Background music import in the release build: CSP `connect-src` now allows `ipc: http://ipc.localhost`, so Tauri IPC uses the custom protocol instead of the postMessage fallback (which could not deliver the raw `music_write` payload and surfaced as "Не удалось сохранить трек на диск.").
+- Windows 10 screen-share audio workaround: every zhako sound (remote voices, screen audio, soundboard, music, notification cues and mic monitor) now follows the selected output device, so users can route zhako to a non-default device while the Windows default playback device is captured by system-audio loopback. The screen-share dialog explains the two-output setup.
+
 ## [0.5.3] - 2026-12-17
 
 ### Added

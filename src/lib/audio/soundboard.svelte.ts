@@ -5,6 +5,7 @@ class SoundboardEngine {
   volume = $state(70);
 
   private context: AudioContext | null = null;
+  private sinkId = "";
   private localGain: GainNode | null = null;
   private streamGain: GainNode | null = null;
   private source: AudioBufferSourceNode | null = null;
@@ -26,7 +27,18 @@ class SoundboardEngine {
     this.localGain = localGain;
     this.streamGain = streamGain;
     this.stream = destination.stream;
+    if (this.sinkId) {
+      const sinkable = context as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+      if (sinkable.setSinkId) void sinkable.setSinkId(this.sinkId).catch(() => {});
+    }
     return destination.stream;
+  }
+
+  async setSinkId(deviceId: string): Promise<void> {
+    this.sinkId = deviceId;
+    if (!this.context) return;
+    const sinkable = this.context as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+    if (sinkable.setSinkId) await sinkable.setSinkId(deviceId);
   }
 
   setVolume(percent: number): void {
