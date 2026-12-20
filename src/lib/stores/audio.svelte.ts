@@ -11,7 +11,7 @@ import {
 import { SpeakingDetector, dbfsToLevel, rmsToDbfs } from "../rtc/levels";
 import { remoteAudio } from "../rtc/remote-audio";
 import { remoteMusic } from "../rtc/remote-music";
-import { remoteSoundboard } from "../rtc/remote-soundboard";
+import { remoteSoundboard } from "../rtc/remote-soundboard.svelte";
 import { remoteScreenAudio } from "../rtc/remote-screen-audio";
 import { musicEngine } from "../audio/music.svelte";
 import { sounds } from "../audio/sounds";

@@ -18,7 +18,7 @@
   import { screen } from "./lib/stores/screen.svelte";
   import { soundboard } from "./lib/audio/soundboard.svelte";
   import { musicStore } from "./lib/stores/music.svelte";
-  import { remoteSoundboard } from "./lib/rtc/remote-soundboard";
+  import { remoteSoundboard } from "./lib/rtc/remote-soundboard.svelte";
   import { settings } from "./lib/stores/settings.svelte";
   import { profile } from "./lib/stores/profile.svelte";
   import { selfPeer, session } from "./lib/stores/session.svelte";
@@ -419,6 +419,7 @@
     chat.reset();
     screen.reset();
     remoteSoundboard.stopAll();
+    remoteSoundboard.clearMutedUsers();
     soundboard.reset();
     musicStore.reset();
     session.fail(message);
@@ -436,6 +437,7 @@
     chat.reset();
     screen.reset();
     remoteSoundboard.stopAll();
+    remoteSoundboard.clearMutedUsers();
     soundboard.reset();
     musicStore.reset();
 
@@ -553,6 +555,7 @@
     chat.reset();
     screen.reset();
     remoteSoundboard.stopAll();
+    remoteSoundboard.clearMutedUsers();
     soundboard.reset();
     musicStore.reset();
     remoteAudio.stopAll();
@@ -572,6 +575,7 @@
     chat.reset();
     screen.reset();
     remoteSoundboard.stopAll();
+    remoteSoundboard.clearMutedUsers();
     soundboard.reset();
     musicStore.reset();
     remoteAudio.stopAll();

@@ -1,13 +1,14 @@
-import { settings, type UserSoundRef } from "../stores/settings.svelte";
+import { settings, type SoundFolder, type UserSoundRef } from "../stores/settings.svelte";
 import { blobDelete, blobRead, blobWrite, storageAvailable } from "../storage/files";
 import { sounds } from "./sounds";
+import { addSoundToFolder } from "./soundboard-organize";
 
 export const MAX_USER_SOUND_BYTES = 5 * 1024 * 1024;
 export const MAX_USER_SOUND_SECONDS = 30;
 export const MAX_USER_SOUNDS = 50;
 
 export type UserSoundErrorCode =
-  "unsupported" | "size" | "type" | "decode" | "duration" | "storage";
+  "unsupported" | "size" | "type" | "decode" | "duration" | "storage" | "limit";
 
 export class UserSoundError extends Error {
   readonly code: UserSoundErrorCode;
@@ -18,6 +19,12 @@ export class UserSoundError extends Error {
     this.code = code;
   }
 }
+
+export type UserSoundImportResult = {
+  added: UserSoundRef[];
+  skipped: number;
+  errors: { name: string; code: UserSoundErrorCode }[];
+};
 
 const EXTENSIONS: Record<string, string> = {
   "audio/mpeg": "mp3",
@@ -57,13 +64,21 @@ async function sha256Hex(data: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function updateSounds(next: UserSoundRef[]): void {
+export function updateSoundboard(
+  patch: Partial<{ sounds: UserSoundRef[]; folders: SoundFolder[] }>,
+): void {
+  const current = settings.values.soundboard;
   void settings.update({
     soundboard: {
-      sounds: next.slice(0, MAX_USER_SOUNDS),
-      volume: settings.values.soundboard.volume,
+      sounds: patch.sounds ?? current.sounds,
+      folders: patch.folders ?? current.folders,
+      volume: current.volume,
     },
   });
+}
+
+function updateSounds(next: UserSoundRef[]): void {
+  updateSoundboard({ sounds: next.slice(0, MAX_USER_SOUNDS) });
 }
 
 export function userSounds(): UserSoundRef[] {
@@ -74,8 +89,23 @@ export function findUserSound(hash: string): UserSoundRef | undefined {
   return userSounds().find((sound) => sound.hash === hash);
 }
 
-/** Imports a local soundboard file into `user-sounds/`. */
-export async function importUserSound(file: File): Promise<UserSoundRef> {
+function resolveFolderId(folderId: string | null): string | null {
+  if (!folderId) return null;
+  return settings.values.soundboard.folders.some((folder) => folder.id === folderId)
+    ? folderId
+    : null;
+}
+
+function errorCode(errorValue: unknown): UserSoundErrorCode {
+  return errorValue instanceof UserSoundError ? errorValue.code : "storage";
+}
+
+/** Imports one file; throws UserSoundError with a user-facing code. */
+async function importOne(
+  file: File,
+  folderId: string | null,
+  offset: number,
+): Promise<{ ref: UserSoundRef; duplicate: boolean }> {
   if (!storageAvailable()) {
     throw new UserSoundError("unsupported", "Soundboard is only available in the desktop app.");
   }
@@ -88,9 +118,12 @@ export async function importUserSound(file: File): Promise<UserSoundRef> {
 
   const ext = extensionFor(file, file.name);
   if (ext === "bin") throw new UserSoundError("type", "Unsupported audio format.");
+  if (userSounds().length >= MAX_USER_SOUNDS) {
+    throw new UserSoundError("limit", "Soundboard limit reached.");
+  }
 
   const data = new Uint8Array(await file.arrayBuffer());
-  const decoded = await sounds.decode(data.buffer as ArrayBuffer);
+  const decoded = await sounds.decode(data.buffer.slice(0) as ArrayBuffer);
   if (!decoded) throw new UserSoundError("decode", "Cannot decode audio.");
   if (decoded.duration > MAX_USER_SOUND_SECONDS + 0.05) {
     throw new UserSoundError("duration", "Sound is longer than 30 seconds.");
@@ -102,27 +135,67 @@ export async function importUserSound(file: File): Promise<UserSoundRef> {
   const name = displayName(file);
 
   const previous = findUserSound(hash);
-  if (!previous) {
+  if (previous) return { ref: previous, duplicate: true };
+
+  try {
     await blobWrite("user-sounds", path, data);
+  } catch (errorValue) {
+    throw new UserSoundError("storage", String(errorValue));
   }
 
   const ref: UserSoundRef = {
     path,
-    name: previous?.name && previous.name !== "" ? previous.name : name,
+    name,
     hash,
     size: data.length,
-    addedAt: previous?.addedAt ?? Date.now(),
+    addedAt: Date.now(),
+    folderId,
   };
-  const next = previous
-    ? userSounds().map((sound) => (sound.hash === hash ? ref : sound))
-    : [ref, ...userSounds()].slice(0, MAX_USER_SOUNDS);
-
+  const next = addSoundToFolder(userSounds(), ref, offset).slice(0, MAX_USER_SOUNDS);
   updateSounds(next);
+  return { ref, duplicate: false };
+}
 
-  if (previous && previous.path !== path) {
-    await blobDelete("user-sounds", previous.path).catch(() => {});
-  }
+/** Imports a local soundboard file into `user-sounds/`. */
+export async function importUserSound(
+  file: File,
+  options: { folderId?: string | null } = {},
+): Promise<UserSoundRef> {
+  const folderId = resolveFolderId(options.folderId ?? null);
+  const { ref } = await importOne(file, folderId, 0);
   return ref;
+}
+
+/** Imports several files one by one; a bad file never cancels the rest. */
+export async function importUserSounds(
+  files: File[],
+  options: {
+    folderId?: string | null;
+    onProgress?: (done: number, total: number) => void;
+  } = {},
+): Promise<UserSoundImportResult> {
+  if (!storageAvailable()) {
+    throw new UserSoundError("unsupported", "Soundboard is only available in the desktop app.");
+  }
+  const folderId = resolveFolderId(options.folderId ?? null);
+  const result: UserSoundImportResult = { added: [], skipped: 0, errors: [] };
+  let offset = 0;
+
+  for (const [index, file] of files.entries()) {
+    try {
+      const { ref, duplicate } = await importOne(file, folderId, offset);
+      if (duplicate) {
+        result.skipped += 1;
+      } else {
+        result.added.push(ref);
+        offset += 1;
+      }
+    } catch (errorValue) {
+      result.errors.push({ name: file.name, code: errorCode(errorValue) });
+    }
+    options.onProgress?.(index + 1, files.length);
+  }
+  return result;
 }
 
 export async function renameUserSound(hash: string, name: string): Promise<void> {

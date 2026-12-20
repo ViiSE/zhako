@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SOUND_SETTINGS,
   MAX_MUSIC_FILE_BYTES,
+  normalizeFolders,
   normalizeMusic,
   normalizeRecentEmoji,
   normalizeRooms,
   normalizeSettingsValues,
+  normalizeSoundboard,
   normalizeSoundSettings,
+  normalizeUserSounds,
 } from "./settings.svelte";
 
 describe("settings migration", () => {
@@ -189,5 +192,79 @@ describe("side panel widths", () => {
     const invalid = normalizeSettingsValues({ musicWidth: "wide" as never, soundboardWidth: NaN });
     expect(invalid.musicWidth).toBe(320);
     expect(invalid.soundboardWidth).toBe(300);
+  });
+});
+
+describe("soundboard folders and sound organization", () => {
+  const baseSound = {
+    path: "user-abc.wav",
+    name: "Барабаны",
+    hash: "abc",
+    size: 100,
+    addedAt: 1,
+  };
+
+  it("migrates old soundboard settings without folders and folderId", () => {
+    const value = normalizeSettingsValues({
+      soundboard: { sounds: [baseSound], volume: 55 } as never,
+    });
+    expect(value.soundboard.volume).toBe(55);
+    expect(value.soundboard.folders).toEqual([]);
+    expect(value.soundboard.sounds).toEqual([{ ...baseSound, folderId: null }]);
+  });
+
+  it("normalizes folders, names, limits and duplicates", () => {
+    const folders = normalizeFolders([
+      { id: "a", name: "  Розыгрыш  ", createdAt: 5 },
+      { id: "b", name: "розыгрыш", createdAt: 5 },
+      { id: "c", name: "  Веселье\n", createdAt: -10 },
+      { id: "", name: "Пусто", createdAt: 1 },
+      { id: "d", name: "   ", createdAt: 1 },
+      { id: "e", name: "😀".repeat(40), createdAt: "x" },
+      { id: "a", name: "Дубль id", createdAt: 1 },
+    ]);
+    expect(folders).toEqual([
+      { id: "a", name: "Розыгрыш", createdAt: 5 },
+      { id: "c", name: "Веселье", createdAt: 0 },
+      { id: "e", name: "😀".repeat(32), createdAt: 0 },
+    ]);
+
+    const many = Array.from({ length: 35 }, (_, index) => ({
+      id: `f${index}`,
+      name: `Папка ${index}`,
+      createdAt: index,
+    }));
+    expect(normalizeFolders(many)).toHaveLength(30);
+  });
+
+  it("resets unknown folderId and keeps array order", () => {
+    const sounds = normalizeSoundboard({
+      folders: [{ id: "a", name: "Папка", createdAt: 1 }],
+      volume: 70,
+      sounds: [
+        { ...baseSound, hash: "h1", folderId: "a" },
+        { ...baseSound, hash: "h2", folderId: "missing" },
+        { ...baseSound, hash: "h1", folderId: null },
+        { ...baseSound, hash: "h3", folderId: "a" },
+      ],
+    });
+    expect(sounds.sounds.map((sound) => sound.hash)).toEqual(["h1", "h2", "h3"]);
+    expect(sounds.sounds.map((sound) => sound.folderId)).toEqual(["a", null, "a"]);
+  });
+
+  it("caps sounds at fifty and preserves defaults", () => {
+    const many = Array.from({ length: 55 }, (_, index) => ({
+      ...baseSound,
+      path: `user-${index}.wav`,
+      hash: `h${index}`,
+      folderId: null,
+    }));
+    const parsed = normalizeUserSounds(many);
+    expect(parsed).toHaveLength(50);
+    expect(parsed[0].hash).toBe("h0");
+    expect(parsed[49].hash).toBe("h49");
+
+    const defaults = normalizeSoundboard(undefined);
+    expect(defaults).toEqual({ sounds: [], folders: [], volume: 70 });
   });
 });

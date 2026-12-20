@@ -1,6 +1,6 @@
 # zhako — заметки по сборке и проверкам
 
-Обновлено: 2026-12-20. Этап: **0.5.4; SQLite-история, комнаты, soundboard без задержки между звуками, аватарки, вложения, IMG-полировка, звук при шаринге экрана, диагностика экрана, изменяемые панели чата/soundboard/музыки, фоновая музыка с CC0-атмосферой, UI-полировка, новый логотип zhako, закреплённые сообщения (PIN/JUMP), поиск по чату (SEARCH) и пасхалка с динамическим placeholder имени**.
+Обновлено: 2026-12-21. Этап: **0.6.0; улучшения soundboard (папки, DnD-сортировка, поиск, пакетная загрузка, session-only mute звуков участника), SQLite-история, комнаты, аватарки, вложения, звук при шаринге экрана, фоновая музыка с CC0-атмосферой, PIN/JUMP, SEARCH и пасхалка placeholder имени**.
 
 ## Окружение
 
@@ -58,22 +58,22 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 
 ### Размер сборки (чат, 13.12.2026)
 
-| Артефакт                             | Размер                                  |
-| ------------------------------------ | --------------------------------------- |
-| `zhako.exe` (release, `--no-bundle`) | **5.56 MB** (5 556 224 байт; +3 584)    |
-| JS-бандл                             | 314.81 kB (gzip 109.80 kB)              |
-| CSS-бандл                            | 30.24 kB (gzip 8.87 kB)                 |
+| Артефакт                             | Размер                                     |
+| ------------------------------------ | ------------------------------------------ |
+| `zhako.exe` (release, `--no-bundle`) | **5.56 MB** (5 556 224 байт; +3 584)       |
+| JS-бандл                             | 314.81 kB (gzip 109.80 kB)                 |
+| CSS-бандл                            | 30.24 kB (gzip 8.87 kB)                    |
 | RNNoise worklet / wasm               | 64.47 / 152.65 / 157.23 kB (без изменений) |
 
 Новых зависимостей нет; чат использует уже входящий Trystero DataChannel. Бюджет ≤ 9 MB выполнен.
 
 ### Размер сборки (экран без звука, 0.2.1, 13.12.2026)
 
-| Артефакт                             | Размер                               |
-| ------------------------------------ | ------------------------------------ |
-| `zhako.exe` (release, `--no-bundle`) | **5.56 MB** (5 559 808 байт; +3 584) |
-| JS-бандл                             | 328.96 kB (gzip 113.56 kB)           |
-| CSS-бандл                            | 31.06 kB (gzip 9.00 kB)              |
+| Артефакт                             | Размер                                     |
+| ------------------------------------ | ------------------------------------------ |
+| `zhako.exe` (release, `--no-bundle`) | **5.56 MB** (5 559 808 байт; +3 584)       |
+| JS-бандл                             | 328.96 kB (gzip 113.56 kB)                 |
+| CSS-бандл                            | 31.06 kB (gzip 9.00 kB)                    |
 | RNNoise worklet / wasm               | 64.47 / 152.65 / 157.23 kB (без изменений) |
 
 Новых зависимостей нет: screen share использует WebRTC video track и уже входящий Trystero. Бюджет ≤ 9 MB выполнен.
@@ -573,6 +573,21 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
   - `ScreenShareDialog.svelte` + `ru.screen.shareAudioTwoOutputs` — подсказка про Windows 10 и два устройства вывода (warning при системном default, info при выбранном устройстве).
 - **Проверки:** `npm run check` — 0/0; `npm test` — **225 тестов / 36 файлов**; Prettier и `cargo fmt --check` clean. Release-сборка: Vite 4957 modules, JS **536.12 kB** (gzip 171.23), CSS **41.66 kB** (gzip 10.55); Rust release 1m 59s. Exe `F:\zhako\src-tauri\target\release\zhako.exe`, **9 096 192 байта**, 20.12.2026 02:16:31, SHA256 `F6486618DA91E53B8C0EF751773A5194F8D29176F88BBFDD712E78824952A20E`, FileVersion 0.5.4. Runtime-проверка на двух устройствах вывода не выполнялась (нужны два физических выхода на Win10).
 
+## Улучшения soundboard — 0.6.0 (21.12.2026)
+
+- **Модель:** `SoundFolder { id, name, createdAt }`, `UserSoundRef.folderId: string | null`, `SettingsValues.soundboard: { sounds, folders, volume }`. `normalizeFolders` (NFC, trim, ≤32 code points, уникальные имена без учёта регистра, ≤30 папок), `normalizeUserSounds` (валидный `folderId` или `null`, dedupe по hash, ≤50, порядок массива сохраняется), `normalizeSoundboard`. Старые настройки без папок открываются без ошибок; `mutedUsers` в настройки не входит.
+- **Организация:** `src/lib/audio/soundboard-organize.ts` — `createFolder`, `renameFolder`, `deleteFolder` (звуки → `folderId: null`), `moveSoundToFolder`, `reorderSound`, `moveSoundNextTo`, `filterSounds` (через `normalizeSearchQuery`/`normalizeSearchText` из `chat/search.ts`), `addSoundToFolder`. Unit-тесты в `soundboard-organize.test.ts`.
+- **Панель `SoundboardPanel.svelte`:** поиск (2–200 code points, подсветка `<mark>`, бейдж папки, «Ничего не найдено», Esc), папки (inline создание/переименование, collapse/expand, активная папка — цель импорта, «Без папки», удаление непустой папки через диалог 380px с чек-боксом «Перенести звуки в „Без папки“» и disabled-кнопкой без него), DnD (`application/x-zhako-sound`, drop-линия, drop на папку/корень; при поиске — только перестановка, папка не меняется), `Alt+↑/↓` и `aria-live`, пакетная загрузка (`multiple`, прогресс «Импорт N из M…», итог «Добавлено / Пропущено / Ошибок», до 5 ошибок по файлам, блокировка операций на время импорта).
+- **Пакетный импорт:** `importUserSounds(files, { folderId, onProgress })` в `user-sounds.ts`: последовательная обработка, ошибка/дубликат не отменяют остальные, лимит 50, цель — открытая папка или корень, новые звуки в начало целевой группы в порядке выбора; `updateSoundboard` сохраняет `folders`/`volume`; после каждого успешного файла настройки обновляются.
+- **Mute участника:** `src/lib/rtc/remote-soundboard.svelte.ts` (перенесён с `.ts`): реактивный `mutedIds`, `isUserMuted`, `setUserMuted`, `toggleUserMuted`, `clearMutedUsers`, `applyMute`; `attach` применяет mute к `<audio>`, `detach`/`stopAll` mute не сбрасывают, `volume`/`sinkId` не меняются. Кнопка `Volume2`/`VolumeX` на `PeerTile` (правая колонка, включая compact) только для чужих плиток; `RoomScreen` передаёт `soundsMuted`/`onsoundstoggle`; `App.svelte` вызывает `clearMutedUsers()` в `handleRoomFull`, `join`, `leave`, `onDestroy`. Тост «Имя: название» остаётся, mute в localStorage/JSON не пишется.
+- **Проверки:** `npm run check` — 0 ошибок / 0 предупреждений; `npm test -- --run` — **245 тестов / 39 файлов**; `npm run fmt:check` и `cargo fmt --check` clean. Новые тесты: `soundboard-organize.test.ts` (9), `remote-soundboard.test.ts` (2), `user-sounds.batch.test.ts` (5), блок soundboard в `settings.test.ts`.
+- **Runtime Chrome (Vite dev, CDP 9940/9941, seed localStorage):** панель с папками; поиск «бараб» → 2 результата с подсветкой и бейджами; 1 символ → подсказка; «неттакого» → «Ничего не найдено»; `Alt+ArrowDown` при поиске переставил «Барабаны» после «Барабанный бой» и сохранился в localStorage, `aria-live` объявил позицию; Esc очистил поиск; создание папки «Новая папка» (активна), дубликат «розыгрыш» → ошибка; диалог удаления непустой папки: confirm disabled без чек-бокса, enabled после; mute на `PeerTile` переключил aria-label/aria-pressed и не попал в localStorage. Скриншот `.artifacts/sbimp-panel.png`.
+- **Runtime Tauri dev (CDP 9950, `target/debug/zhako-data`):** папка «Розыгрыш» создана и активна; пакетная загрузка 4 файлов (`alpha.wav`, `beta.wav`, `long.wav` 31с, `broken.wav` текст) → «Добавлено: 2. Пропущено: 0. Ошибок: 2.» с причинами по файлам; файлы в `user-sounds/`, alpha/beta в папке; после сворачивания папки gamma.wav попал в корень; поиск «alp» нашёл alpha с бейджем; удаление папки с чек-боксом перенесло alpha/beta в «Без папки», все 4 файла остались; DnD синтетическими DragEvent изменил порядок [gamma, custom-test, alpha, beta] → [custom-test, alpha, beta, gamma] и сохранился в настройках. Скриншот `.artifacts/sbimp-tauri.png`.
+- **Ограничения runtime:** слышимость soundboard при mute на слух не проверялась (unit-тест проверяет `audio.muted`); DnD проверен синтетическими DragEvent, не физическим перетаскиванием мышью; UI проверялся в Chrome и Tauri dev.
+- **Правки UI soundboard (21.12.2026, после первого 0.6.0):** глобальная кнопка Add убрана, `Plus` добавлен в заголовок каждой папки и «Без папки» (`pickFiles(folderId)` → `openSection = folderId ?? ROOT_SECTION`, aria-label «Добавить звук в «…»»); `activeFolderId` заменён на `openSection: string | null` (`ROOT_SECTION = "__root__"`), аккордеон — открыт максимум один раздел, «Без папки» сворачивается, повторный клик закрывает; поиск: `searchScopeFolderId` = `undefined` при `null` (везде, caption «Поиск по всем папкам»), `null` при открытом корне (только «Без папки»), иначе id папки; `importSummary`/`importErrors` скрываются через 10 с (`SUMMARY_TIMEOUT_MS`, таймер очищается в `onDestroy`/новом импорте); DnD-обработчики сняты с `<section>`, оставлены на заголовках, пустых drop-зонах и строках, строки останавливают всплытие — список открытой папки больше не заменяется подсказкой и папка не «сворачивается» при перетаскивании. Runtime Chrome (CDP 9940/9941, seed localStorage, `sbimp-fixes.mjs`/`sbimp-fixes2.mjs`): изначально все секции свёрнуты, Add-кнопки у всех секций, глобальной нет; поиск «бараб» при свёрнутых → 2 результата и caption «Поиск по всем папкам»; открыта «Розыгрыш» → поиск только в ней (1 результат, caption «Розыгрыш»); открыт корень → f1 свернулась, поиск только в root (1 результат); сворачивание корня → снова поиск везде (2 результата); синтетический drag в открытой f1 + dragover на строке/секции → список из 2 строк сохраняется, `aria-expanded=true`; `npm run check` 0/0, 245 тестов/39 файлов, Prettier clean. В Tauri release (CDP 9960) проверено: в панели только кнопки «Добавить звук в «мои»» и «Добавить звук в «Без папки»» (глобальной нет); пакетный импорт `alpha.wav` + `beta.wav` → «Добавлено: 2. Пропущено: 0. Ошибок: 0.», оба в корне; через 10.8 с сводка исчезла (`hasAdded:false`), звуки остались. Тестовые alpha/beta из `target/release` удалены.
+- **Правки DnD/подписи (21.12.2026):** подпись «Новые звуки — в «…»» под поиском удалена (`targetFolderName`, `ru.soundboard.importTarget`); DnD переписан на pointer events (ghost, `onDragPointerMove`, `onDragWheel`, автоскролл 36px, `data-sound-hash`/`data-drop-folder`): колесо мыши прокручивает список во время перетаскивания, после прокрутки цель drop пересчитывается. Runtime Chrome CDP (25 звуков, `sbimp-wheel2.mjs`/`sbimp-wheel3.mjs`): drag + wheel 240 → `scrollTop 240`, drop на `w6` → `w0` перемещён на позицию 7 («Звук 01» — позиция 7); drag + wheel до низа → drop на заголовок «Без папки» → `folderId:null`, f1 свёрнута, «Без папки» раскрыта (1 звук), ghost исчез; подписи «Новые звуки» в панели нет. `check` 0/0, 245 тестов/39 файлов, Prettier clean.
+- **Release 0.6.0 (после правок UI и DnD/подписи, 21.12.2026):** `npm run tauri build -- --no-bundle` успешен; Vite 4958 modules, JS **564.26 kB** (gzip 179.01), CSS **43.01 kB** (gzip 10.71); Rust release 1m 59s. Exe `F:\zhako\src-tauri\target\release\zhako.exe`, **9 102 336 байт**, 21.12.2026 03:15:01, SHA256 `03AAF61334798DAFAFCF049AA6E26180BBE1A1861EF012D3BDC6C747020E0AAA`, FileVersion/ProductVersion 0.6.0; PowerShell-бюджет `9MB` (9 437 184 байта) проходит. Предыдущие сборки 0.6.0: 9 101 824 байт (`C4DFB24C…AD2777`, после первых правок UI), 9 101 312 байт (`610EC2EB…D1B35D`, до правок).
+
 ## Известные проблемы и ограничения M3–M5
 
 1. **Микрофон в WebView2 требует одного клика.** Wry 0.58.2 без `permission_handler` оставляет нативный prompt WebView2; после «Разрешить» доступ сохраняется в user data dir. Бесшовный вариант — `on_permission_request` с `Allow` для `Microphone`, но это лишнее доверие без спроса.
@@ -592,10 +607,10 @@ Release-exe: `src-tauri/target/release/zhako.exe`.
 15. **RNNoise (enhanced)** режет музыку, инструменты и очень тихую речь; включать по умолчанию не стоит. Субъективное качество на реальном микрофоне ещё не записано — проверка на fake media подтверждает только работоспособность пайплайна.
 16. **История чата локальная, но не сетевая.** Поздний участник не получает прошлые сообщения от пиров; история читается только с локального диска (SQLite). Сообщение при закрытом DataChannel не ставится в очередь, а показывает inline-ошибку. В памяти UI — окно до 1000 сообщений (стартует с 200), на диске — по лимиту объёма (50–1000 МБ или без лимита).
 17. **Чат и сетка.** При открытой панели сетка принудительно становится 1–2-колоночной, чтобы плитки не сжимались; проверено на 720×560 с 2 пирами. Отдельный нагрузочный тест 8 пиров с открытым чатом не проводился.
-16. **Double NS detection:** fake media в WebView2 игнорирует `noiseSuppression:false` (в `getSettings()` остаётся `true`), поэтому fake-media smoke не доказывает отсутствие двойной обработки. Реальные устройства (Brio/FIFINE) в NS-0.1 честно отдавали `false`; перед релизом проверить на них.
-17. **CPU enhanced** в release с fake media/1/8: ~+3.7% одного ядра после отключения speaking-анимации; с включённой анимацией разница больше. Цель ≤ 3% не подтверждена на реальном голосе и 6 пирах.
-18. **Задержка enhanced** ~23 ms (worklet 13.3 ms + baseLatency 10 ms) сверх обычного микрофонного пути; в mesh суммируется с jitter buffer. Для музыки/инструментов используйте `off`.
-19. **CSP:** `'wasm-unsafe-eval'` добавлен только в `script-src`; это разрешает компиляцию WebAssembly, но не `eval` и не сетевые источники. `connect-src` остался прежним.
+18. **Double NS detection:** fake media в WebView2 игнорирует `noiseSuppression:false` (в `getSettings()` остаётся `true`), поэтому fake-media smoke не доказывает отсутствие двойной обработки. Реальные устройства (Brio/FIFINE) в NS-0.1 честно отдавали `false`; перед релизом проверить на них.
+19. **CPU enhanced** в release с fake media/1/8: ~+3.7% одного ядра после отключения speaking-анимации; с включённой анимацией разница больше. Цель ≤ 3% не подтверждена на реальном голосе и 6 пирах.
+20. **Задержка enhanced** ~23 ms (worklet 13.3 ms + baseLatency 10 ms) сверх обычного микрофонного пути; в mesh суммируется с jitter buffer. Для музыки/инструментов используйте `off`.
+21. **CSP:** `'wasm-unsafe-eval'` добавлен только в `script-src`; это разрешает компиляцию WebAssembly, но не `eval` и не сетевые источники. `connect-src` остался прежним.
 
 ## Ручной чек-лист M0-26
 

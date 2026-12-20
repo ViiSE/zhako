@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { MicOff, Signal, WifiOff } from "@lucide/svelte";
+  import { MicOff, Signal, Volume2, VolumeX, WifiOff } from "@lucide/svelte";
   import type { Peer } from "../stores/session.svelte";
   import { avatarColor } from "../rtc/avatar";
   import type { LinkQuality } from "../rtc/stats";
@@ -11,12 +11,16 @@
     sas = [],
     shortId = "",
     compact = false,
+    soundsMuted = false,
+    onsoundstoggle,
   }: {
     peer: Peer;
     quality?: LinkQuality;
     sas?: string[];
     shortId?: string;
     compact?: boolean;
+    soundsMuted?: boolean;
+    onsoundstoggle?: () => void;
   } = $props();
 
   let sasOpen = $state(false);
@@ -64,15 +68,34 @@
     <Signal size={15} class="absolute left-3 top-3 {qualityColor}" aria-label={status} />
   {/if}
 
-  {#if peer.lost}
-    <WifiOff size={16} class="absolute right-3 top-3 text-z-warning" aria-hidden="true" />
-  {:else if peer.muted}
-    <MicOff
-      size={16}
-      class="absolute right-3 top-3 text-z-ink-tertiary"
-      aria-label={ru.peer.muted}
-    />
-  {/if}
+  <div class="absolute right-2 top-2 flex flex-col items-center gap-1">
+    {#if peer.lost}
+      <WifiOff size={16} class="text-z-warning" aria-hidden="true" />
+    {:else if peer.muted}
+      <MicOff size={16} class="text-z-ink-tertiary" aria-label={ru.peer.muted} />
+    {/if}
+    {#if !peer.isSelf && onsoundstoggle}
+      <button
+        type="button"
+        class="grid h-6 w-6 place-items-center rounded-full text-z-ink-subtle transition-colors duration-[120ms] hover:bg-z-surface-3 hover:text-z-ink focus-visible:bg-z-surface-3 focus-visible:text-z-ink {soundsMuted
+          ? 'text-z-warning'
+          : ''}"
+        aria-label={soundsMuted ? ru.peer.soundUnmute : ru.peer.soundMute}
+        aria-pressed={soundsMuted}
+        title={soundsMuted ? ru.peer.soundUnmute : ru.peer.soundMute}
+        onclick={(event) => {
+          event.stopPropagation();
+          onsoundstoggle?.();
+        }}
+      >
+        {#if soundsMuted}
+          <VolumeX size={14} />
+        {:else}
+          <Volume2 size={14} />
+        {/if}
+      </button>
+    {/if}
+  </div>
 
   <div class="speaking-ring {peer.speaking ? 'is-speaking' : ''}" style="--glow: {glow}px">
     <div

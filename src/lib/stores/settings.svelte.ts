@@ -18,13 +18,23 @@ export type CustomSoundRef = {
   name: string;
 };
 
+export type SoundFolder = {
+  id: string;
+  name: string;
+  createdAt: number;
+};
+
 export type UserSoundRef = {
   path: string;
   name: string;
   hash: string;
   size: number;
   addedAt: number;
+  folderId: string | null;
 };
+
+export const MAX_SOUND_FOLDERS = 30;
+export const MAX_FOLDER_NAME = 32;
 
 export type MusicSort = "date" | "name";
 
@@ -88,7 +98,7 @@ export type SettingsValues = {
   history: { enabled: boolean; retentionDays: number; maxBytes: number };
   avatar: { path: string; hash: string };
   links: { openExternal: boolean };
-  soundboard: { sounds: UserSoundRef[]; volume: number };
+  soundboard: { sounds: UserSoundRef[]; folders: SoundFolder[]; volume: number };
   screen: { volume: number };
   music: { tracks: MusicTrackRef[]; volume: number; sort: MusicSort; lastHash: string };
 };
@@ -110,7 +120,7 @@ const DEFAULTS: SettingsValues = {
   history: { enabled: true, retentionDays: 30, maxBytes: 50 * 1024 * 1024 },
   avatar: { path: "", hash: "" },
   links: { openExternal: true },
-  soundboard: { sounds: [], volume: 70 },
+  soundboard: { sounds: [], folders: [], volume: 70 },
   screen: { volume: 80 },
   music: { tracks: [], volume: 80, sort: "date", lastHash: "" },
 };
@@ -158,8 +168,56 @@ function normalizeCustomSounds(value: unknown): Partial<Record<SoundCue, CustomS
 
 const SAFE_USER_SOUND = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-export function normalizeUserSounds(value: unknown): UserSoundRef[] {
+export function normalizeFolderName(value: string): string {
+  const clean = value
+    .normalize("NFC")
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const chars = Array.from(clean);
+  return (chars.length <= MAX_FOLDER_NAME ? chars : chars.slice(0, MAX_FOLDER_NAME)).join("");
+}
+
+function folderKey(name: string): string {
+  return normalizeFolderName(name).toLowerCase();
+}
+
+export function normalizeFolders(value: unknown): SoundFolder[] {
   if (!Array.isArray(value)) return [];
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const result: SoundFolder[] = [];
+
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const folder = entry as Partial<SoundFolder>;
+    if (typeof folder.id !== "string" || !folder.id.trim() || folder.id.length > 128) continue;
+    const id = folder.id.trim();
+    if (typeof folder.name !== "string") continue;
+    const name = normalizeFolderName(folder.name);
+    if (!name) continue;
+    const key = folderKey(name);
+    if (seenIds.has(id) || seenNames.has(key)) continue;
+    seenIds.add(id);
+    seenNames.add(key);
+    result.push({
+      id,
+      name,
+      createdAt:
+        typeof folder.createdAt === "number" &&
+        Number.isFinite(folder.createdAt) &&
+        folder.createdAt >= 0
+          ? folder.createdAt
+          : 0,
+    });
+    if (result.length >= MAX_SOUND_FOLDERS) break;
+  }
+  return result;
+}
+
+export function normalizeUserSounds(value: unknown, folders?: SoundFolder[]): UserSoundRef[] {
+  if (!Array.isArray(value)) return [];
+  const validFolders = folders === undefined ? null : new Set(folders.map((folder) => folder.id));
   const seen = new Set<string>();
   const result: UserSoundRef[] = [];
 
@@ -184,12 +242,19 @@ export function normalizeUserSounds(value: unknown): UserSoundRef[] {
     }
     if (seen.has(sound.hash)) continue;
     seen.add(sound.hash);
+    const folderId =
+      typeof sound.folderId === "string" &&
+      sound.folderId &&
+      (validFolders === null || validFolders.has(sound.folderId))
+        ? sound.folderId
+        : null;
     result.push({
       path: sound.path,
       name: sound.name.trim().slice(0, 60),
       hash: sound.hash,
       size: sound.size,
       addedAt: sound.addedAt,
+      folderId,
     });
     if (result.length >= 50) break;
   }
@@ -322,6 +387,16 @@ export function normalizeHistoryMaxBytes(value: unknown): number {
 }
 
 /** Migrates a persisted (possibly old or corrupt) settings object. */
+export function normalizeSoundboard(value: unknown): SettingsValues["soundboard"] {
+  const saved = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const folders = normalizeFolders(saved.folders);
+  return {
+    sounds: normalizeUserSounds(saved.sounds, folders),
+    folders,
+    volume: volume(saved.volume, DEFAULTS.soundboard.volume),
+  };
+}
+
 export function normalizeSettingsValues(
   saved: Partial<SettingsValues> | null | undefined,
 ): SettingsValues {
@@ -348,13 +423,7 @@ export function normalizeSettingsValues(
       hash: typeof value.avatar?.hash === "string" ? value.avatar.hash : "",
     },
     links: { openExternal: bool(value.links?.openExternal, DEFAULTS.links.openExternal) },
-    soundboard: {
-      sounds: normalizeUserSounds((value.soundboard as { sounds?: unknown } | undefined)?.sounds),
-      volume: volume(
-        (value.soundboard as { volume?: unknown } | undefined)?.volume,
-        DEFAULTS.soundboard.volume,
-      ),
-    },
+    soundboard: normalizeSoundboard(value.soundboard),
     screen: {
       volume: volume(
         (value.screen as { volume?: unknown } | undefined)?.volume,

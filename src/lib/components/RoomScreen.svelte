@@ -12,6 +12,7 @@
   import { encodeAttachmentPacket, type PreparedAttachment } from "../chat/attachment";
   import { screen } from "../stores/screen.svelte";
   import { soundboard } from "../audio/soundboard.svelte";
+  import { remoteSoundboard } from "../rtc/remote-soundboard.svelte";
   import { settings } from "../stores/settings.svelte";
   import { activeRoom } from "../rtc/connection";
   import { MAX_USERS } from "../rtc/room";
@@ -539,6 +540,10 @@
               sas={details?.sas ?? []}
               shortId={details?.shortId ?? ""}
               compact={sortedPeers.length > 6}
+              soundsMuted={!peer.isSelf && remoteSoundboard.isUserMuted(peer.userId)}
+              onsoundstoggle={peer.isSelf
+                ? undefined
+                : () => remoteSoundboard.toggleUserMuted(peer.userId)}
             />
           {/each}
         </div>

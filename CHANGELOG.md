@@ -2,6 +2,16 @@
 
 All notable changes to zhako are documented here.
 
+## [0.6.0] - 2026-12-21
+
+### Added
+
+- Soundboard folders (single level, up to 30, unique names up to 32 characters): create and rename inline, one open section at a time (including the collapsible "Без папки" root), per-folder add buttons ("Добавить звук в «…»") instead of a global one, and delete with a confirmation checkbox that moves sounds to "Без папки" instead of deleting them. New imports go into the open folder or the root; folders are logical settings and do not move files in `user-sounds/`.
+- Drag and drop ordering on the soundboard: reorder rows, drop onto a folder header to move a sound, keyboard `Alt+ArrowUp/Down` and an `aria-live` announcement as a mouse-free alternative; ordering persists and keeps its array order in settings. Dragging uses pointer events with a floating name ghost, so the mouse wheel scrolls the list while dragging (plus edge auto-scroll), long folders stay open and drop targets update after scrolling.
+- Soundboard search: instant name filter from 2 characters; when no folder/root is open, it searches across all folders, and when a section is open it searches only that section (a caption shows the scope). Case-insensitive Unicode, highlighted matches, folder badge, empty state; drag and drop still works on filtered results without changing folders.
+- Batch sound import: select several audio files at once, sequential progress "Импорт N из M…", summary "Добавлено / Пропущено / Ошибок" with per-file reasons that auto-clears after 10 seconds; one bad or duplicate file never cancels the rest, and new sounds land in the open folder in selection order.
+- Per-participant soundboard mute on the participant tile (speaker icon): mutes only that participant's soundboard playback locally for the current room session, does not persist, does not affect voice, music, screen audio or other participants, and the "Имя: звук" toast still appears.
+
 ## [0.5.4] - 2026-12-18
 
 ### Changed
